@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   Search,
   Images,
+  Sparkles,
+  Check,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { formatCurrency } from '@/config/modules'
@@ -336,6 +338,7 @@ onMounted(() => {
         @error="$event.target.style.display = 'none'"
       />
       <div class="portal-hero-overlay" />
+      <div class="portal-hero-glow" />
 
       <div class="portal-container portal-hero-content">
         <div class="portal-pill">
@@ -349,7 +352,7 @@ onMounted(() => {
         </h1>
 
         <p>
-          Choose your service, select a date and time, and let our experts take care of the rest.
+          Choose your service, pick an open bay schedule, and let our certified mechanics handle the rest with transparent pricing.
         </p>
 
         <div class="portal-hero-btns">
@@ -359,27 +362,43 @@ onMounted(() => {
             <ArrowRight class="w-4 h-4" />
           </button>
           <button type="button" class="portal-ghost-btn" @click="openExploreModal()">
+            <Images class="w-4 h-4" />
             Explore Services
           </button>
+        </div>
+
+        <div class="portal-hero-meta">
+          <span><Check class="w-3.5 h-3.5" /> Live bay availability</span>
+          <span><Check class="w-3.5 h-3.5" /> Upfront labor estimates</span>
+          <span><Check class="w-3.5 h-3.5" /> Mon–Sat · 8:00 AM – 5:30 PM</span>
         </div>
       </div>
     </section>
 
-    <!-- Clean About / How It Works Section -->
+    <!-- Hybrid Elevated 3-Step Cards -->
     <main id="why-us" class="portal-container portal-about-section">
       <div class="portal-about-grid">
         <div class="portal-about-card">
-          <span class="portal-eyebrow">STEP 01</span>
+          <div class="portal-about-top">
+            <span class="portal-step-badge">01</span>
+            <span class="portal-about-icon"><Wrench class="w-4 h-4" /></span>
+          </div>
           <h3>Choose Your Service</h3>
           <p>Click <b>Book Now</b> and pick from Oil Change, Brake Repair, Engine Repair, Electrical, or Maintenance.</p>
         </div>
         <div class="portal-about-card">
-          <span class="portal-eyebrow">STEP 02</span>
+          <div class="portal-about-top">
+            <span class="portal-step-badge">02</span>
+            <span class="portal-about-icon"><Calendar class="w-4 h-4" /></span>
+          </div>
           <h3>Fill Up & Pick a Slot</h3>
           <p>Enter your contact details, vehicle plate number, and choose an open workshop bay time slot.</p>
         </div>
         <div class="portal-about-card">
-          <span class="portal-eyebrow">STEP 03</span>
+          <div class="portal-about-top">
+            <span class="portal-step-badge">03</span>
+            <span class="portal-about-icon"><Sparkles class="w-4 h-4" /></span>
+          </div>
           <h3>Track Anytime</h3>
           <p>Get your reference code right away and check live repair progress anytime via <b>My Appointments</b>.</p>
         </div>
@@ -516,7 +535,7 @@ onMounted(() => {
             </div>
 
             <div v-else class="portal-empty-gallery">
-              <Images class="w-8 h-8 text-amber-600 mx-auto" />
+              <Images class="w-8 h-8 mx-auto" style="color: #e44732" />
               <b>No workshop photos added yet for {{ exploreService.name }}</b>
               <small>
                 Drop your <code>.jpg</code>, <code>.png</code>, or <code>.webp</code> images inside:
@@ -628,7 +647,7 @@ onMounted(() => {
               <div>
                 <small class="text-slate-500 block text-[10px] font-bold">SELECTED SERVICE</small>
                 <b>{{ selectedService?.name }}</b>
-                <span class="text-amber-700 font-bold ml-2">
+                <span class="font-bold ml-2" style="color: #e44732">
                   {{ formatCurrency(selectedService?.base_price) }} · {{ selectedService?.labor_hours }} hrs
                 </span>
               </div>
@@ -786,8 +805,11 @@ onMounted(() => {
     <!-- My Appointments Lookup Modal -->
     <div v-if="myAppointmentsOpen" class="modal-backdrop" @click.self="myAppointmentsOpen = false">
       <div class="modal-card modal-wide">
-        <div class="modal-head">
-          <h3>My Appointments</h3>
+        <div class="modal-head portal-modal-head">
+          <div>
+            <small class="portal-modal-kicker">CARREPAIR AUTO SERVICE CENTER</small>
+            <h3>My Appointments</h3>
+          </div>
           <button type="button" class="icon-btn" @click="myAppointmentsOpen = false">
             <X class="w-4 h-4" />
           </button>
@@ -852,8 +874,8 @@ onMounted(() => {
 <style scoped>
 .portal-page {
   min-height: 100vh;
-  background: #f3f5f8;
-  color: #162238;
+  background: #f4f5f7;
+  color: #202633;
   display: flex;
   flex-direction: column;
 }
@@ -866,7 +888,8 @@ onMounted(() => {
 }
 
 .portal-nav {
-  background: #0b1628;
+  background: rgba(13, 19, 32, 0.94);
+  backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   position: sticky;
   top: 0;
@@ -874,7 +897,7 @@ onMounted(() => {
 }
 
 .portal-nav-inner {
-  height: 70px;
+  height: 72px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -884,44 +907,63 @@ onMounted(() => {
 .portal-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   color: #fff;
 }
 
 .portal-brand b {
   display: block;
   font-size: 18px;
+  letter-spacing: -0.02em;
   line-height: 1.1;
 }
 
 .portal-brand small {
   display: block;
   font-size: 9px;
-  letter-spacing: 1.4px;
-  color: #dfb04f;
+  letter-spacing: 1.6px;
+  color: #9da7b7;
 }
 
 .portal-logo-badge {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #e5b95c, #c48b26);
-  color: #0b1628;
+  background: linear-gradient(135deg, #ef5945, #d63b26);
+  color: #ffffff;
   display: grid;
   place-items: center;
+  box-shadow: 0 6px 14px rgba(228, 71, 50, 0.35);
 }
 
 .portal-links {
   display: flex;
-  gap: 28px;
+  gap: 30px;
   font-size: 13px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: #aeb8c7;
+}
+
+.portal-links a {
+  position: relative;
+  padding: 6px 0;
+  transition: color 0.15s;
 }
 
 .portal-links a:hover,
 .portal-links a.active {
-  color: #dfb04f;
+  color: #ffffff;
+}
+
+.portal-links a.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: #e44732;
 }
 
 .portal-nav-actions {
@@ -934,17 +976,20 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e9edf4;
   border-radius: 999px;
-  padding: 8px 13px;
+  padding: 8px 14px;
   font-size: 12px;
   font-weight: 600;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
 }
 
 .portal-staff-btn:hover {
-  border-color: #dfb04f;
-  color: #dfb04f;
+  border-color: #e44732;
+  color: #ff705c;
+  background: rgba(228, 71, 50, 0.1);
 }
 
 .portal-gold-btn {
@@ -953,16 +998,18 @@ onMounted(() => {
   gap: 8px;
   border: 0;
   border-radius: 9px;
-  background: linear-gradient(180deg, #e8be63, #cfa03a);
-  color: #141c2b;
-  padding: 9px 16px;
+  background: linear-gradient(180deg, #ef5945, #dc3f2a);
+  color: #ffffff;
+  padding: 9px 17px;
   font-size: 12px;
-  font-weight: 800;
-  box-shadow: 0 6px 18px rgba(207, 160, 58, 0.28);
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(228, 71, 50, 0.32);
+  transition: transform 0.15s, filter 0.15s;
 }
 
 .portal-gold-btn:hover:not(:disabled) {
-  filter: brightness(1.05);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 
 .portal-gold-btn:disabled {
@@ -971,30 +1018,36 @@ onMounted(() => {
 }
 
 .portal-btn-lg {
-  padding: 12px 22px;
+  padding: 13px 24px;
   font-size: 13px;
 }
 
 .portal-ghost-btn {
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(11, 22, 40, 0.55);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(17, 24, 39, 0.6);
+  backdrop-filter: blur(8px);
   color: #f8fafc;
   border-radius: 9px;
-  padding: 11px 20px;
+  padding: 12px 22px;
   font-size: 13px;
   font-weight: 600;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
 }
 
 .portal-ghost-btn:hover {
-  border-color: #dfb04f;
-  color: #dfb04f;
+  border-color: #ff705c;
+  color: #ff705c;
+  background: rgba(228, 71, 50, 0.08);
 }
 
 .portal-hero {
   position: relative;
-  background: #0b1628;
+  background: linear-gradient(115deg, #0d1320, #1b2538 60%, #111827);
   color: #fff;
-  padding: 84px 0 92px;
+  padding: 74px 0 116px;
   overflow: hidden;
 }
 
@@ -1005,18 +1058,26 @@ onMounted(() => {
   height: 100%;
   object-fit: cover;
   object-position: right center;
-  opacity: 0.58;
+  opacity: 0.72;
 }
 
 .portal-hero-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    #0b1628 0%,
-    rgba(11, 22, 40, 0.92) 45%,
-    rgba(11, 22, 40, 0.3) 100%
-  );
+  background:
+    linear-gradient(95deg, #0d1320 0%, rgba(13, 19, 32, 0.92) 44%, rgba(13, 19, 32, 0.18) 100%),
+    linear-gradient(180deg, transparent 65%, rgba(13, 19, 32, 0.85) 100%);
+}
+
+.portal-hero-glow {
+  position: absolute;
+  right: 12%;
+  top: 15%;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(228, 71, 50, 0.18), transparent 70%);
+  pointer-events: none;
 }
 
 .portal-hero-content {
@@ -1028,19 +1089,20 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(223, 176, 79, 0.5);
-  background: rgba(223, 176, 79, 0.12);
-  color: #e8be63;
+  border: 1px solid rgba(255, 112, 92, 0.4);
+  background: rgba(228, 71, 50, 0.14);
+  color: #ff8573;
   padding: 6px 14px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 1.2px;
 }
 
 .portal-hero h1 {
-  font-size: clamp(34px, 4.5vw, 54px);
-  line-height: 1.08;
+  font-size: clamp(32px, 4vw, 48px);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
   margin: 18px 0 14px;
   font-weight: 800;
   max-width: 680px;
@@ -1048,13 +1110,15 @@ onMounted(() => {
 
 .portal-hero h1 span {
   display: block;
-  color: #dfb04f;
+  color: #ff705c;
   font-weight: 700;
+  margin-top: 4px;
 }
 
 .portal-hero p {
-  color: #cbd5e1;
+  color: #c2ccd9;
   font-size: 15px;
+  line-height: 1.65;
   max-width: 500px;
   margin-bottom: 26px;
 }
@@ -1065,9 +1129,30 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.portal-hero-meta {
+  margin-top: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.portal-hero-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.portal-hero-meta svg {
+  color: #ff705c;
+}
+
 .portal-about-section {
-  padding-top: 38px;
-  padding-bottom: 42px;
+  margin-top: -54px;
+  position: relative;
+  z-index: 5;
+  padding-bottom: 44px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1077,35 +1162,63 @@ onMounted(() => {
 .portal-about-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
+  gap: 18px;
 }
 
 .portal-about-card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  border: 1px solid #e5e8ef;
+  border-top: 3px solid #e44732;
   border-radius: 14px;
-  padding: 20px;
+  padding: 22px;
+  box-shadow: 0 14px 34px rgba(13, 19, 32, 0.08);
+  transition: transform 0.16s, box-shadow 0.16s;
+}
+
+.portal-about-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 40px rgba(13, 19, 32, 0.12);
+}
+
+.portal-about-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.portal-step-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: #e44732;
+  background: #fff0ed;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.portal-about-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #111827;
+  color: #ff705c;
+  display: grid;
+  place-items: center;
 }
 
 .portal-about-card h3 {
-  margin: 6px 0 8px;
+  margin: 0 0 8px;
   font-size: 16px;
   font-weight: 800;
-  color: #0b1628;
+  color: #111827;
 }
 
 .portal-about-card p {
   margin: 0;
   font-size: 13px;
   color: #64748b;
-  line-height: 1.5;
-}
-
-.portal-eyebrow {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1.4px;
-  color: #b47b16;
+  line-height: 1.55;
 }
 
 .modal-book {
@@ -1132,7 +1245,7 @@ onMounted(() => {
 }
 
 .portal-modal-head {
-  background: #0b1628;
+  background: #111827;
   color: #fff;
 }
 
@@ -1144,7 +1257,7 @@ onMounted(() => {
   display: block;
   font-size: 10px;
   letter-spacing: 1.2px;
-  color: #dfb04f;
+  color: #ff705c;
   font-weight: 700;
 }
 
@@ -1177,11 +1290,11 @@ onMounted(() => {
 }
 
 .portal-step.active {
-  color: #0b1628;
+  color: #111827;
 }
 
 .portal-step.active span {
-  background: #cfa03a;
+  background: #e44732;
   color: #fff;
 }
 
@@ -1192,7 +1305,7 @@ onMounted(() => {
 }
 
 .portal-step-line.active {
-  background: #cfa03a;
+  background: #e44732;
 }
 
 .portal-step1-wrap {
@@ -1209,7 +1322,7 @@ onMounted(() => {
 .portal-service-card {
   text-align: left;
   background: #fff;
-  border: 1.5px solid #e2e8f0;
+  border: 1.5px solid #e8eaf0;
   border-radius: 14px;
   padding: 20px;
   min-height: 180px;
@@ -1221,9 +1334,9 @@ onMounted(() => {
 
 .portal-service-card:hover {
   transform: translateY(-2px);
-  border-color: #cfa03a;
-  background: #fffcf4;
-  box-shadow: 0 10px 24px rgba(207, 160, 58, 0.16);
+  border-color: #e44732;
+  background: #fff8f7;
+  box-shadow: 0 10px 24px rgba(228, 71, 50, 0.14);
 }
 
 .portal-service-top {
@@ -1236,8 +1349,8 @@ onMounted(() => {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: #0b1628;
-  color: #dfb04f;
+  background: #111827;
+  color: #ff705c;
   display: grid;
   place-items: center;
 }
@@ -1247,13 +1360,13 @@ onMounted(() => {
   height: 40px;
   border-radius: 8px;
   object-fit: cover;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e8eaf0;
 }
 
 .portal-price-pill {
-  background: #fef9ec;
-  border: 1px solid #f4dea4;
-  color: #92600a;
+  background: #fff0ed;
+  border: 1px solid #f7c7c0;
+  color: #c83c2b;
   padding: 3px 9px;
   border-radius: 999px;
   font-size: 11px;
@@ -1268,7 +1381,7 @@ onMounted(() => {
 
 .portal-service-copy b {
   font-size: 14px;
-  color: #0b1628;
+  color: #111827;
 }
 
 .portal-service-copy small {
@@ -1287,7 +1400,7 @@ onMounted(() => {
 }
 
 .portal-book-link {
-  color: #b47b16;
+  color: #e44732;
   font-weight: 800;
 }
 
@@ -1298,7 +1411,7 @@ onMounted(() => {
 }
 
 .portal-gallery-card {
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e8eaf0;
   border-radius: 14px;
   overflow: hidden;
   background: #fff;
@@ -1309,7 +1422,7 @@ onMounted(() => {
 
 .portal-gallery-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(11, 22, 40, 0.14);
+  box-shadow: 0 12px 28px rgba(17, 24, 39, 0.14);
 }
 
 .portal-gallery-card img {
@@ -1324,7 +1437,7 @@ onMounted(() => {
   padding: 11px 14px;
   font-size: 13px;
   font-weight: 700;
-  color: #0b1628;
+  color: #111827;
 }
 
 .portal-empty-gallery {
@@ -1342,7 +1455,7 @@ onMounted(() => {
 
 .portal-empty-gallery b {
   font-size: 14px;
-  color: #0b1628;
+  color: #111827;
 }
 
 .portal-empty-gallery small {
@@ -1360,8 +1473,8 @@ onMounted(() => {
 }
 
 .portal-selected-bar {
-  background: #fef9ec;
-  border: 1px solid #f4dea4;
+  background: #fff5f3;
+  border: 1px solid #f7c7c0;
   border-radius: 10px;
   padding: 12px 14px;
   display: flex;
@@ -1384,7 +1497,7 @@ onMounted(() => {
 
 .portal-subcard {
   background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e8eaf0;
   border-radius: 12px;
   padding: 14px;
   display: grid;
@@ -1397,14 +1510,14 @@ onMounted(() => {
   gap: 7px;
   font-size: 13px;
   font-weight: 800;
-  color: #0b1628;
+  color: #111827;
   padding-bottom: 6px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e8eaf0;
 }
 
 .portal-subcard label em {
   font-style: normal;
-  color: #dc2626;
+  color: #e44732;
 }
 
 .portal-submit-btn {
@@ -1447,7 +1560,7 @@ onMounted(() => {
 .portal-confirmed-grid {
   text-align: left;
   background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e8eaf0;
   border-radius: 12px;
   padding: 16px;
   display: grid;
@@ -1471,7 +1584,7 @@ onMounted(() => {
 }
 
 .portal-footer {
-  background: #0b1628;
+  background: #111827;
   color: #f8fafc;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -1495,8 +1608,8 @@ onMounted(() => {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: rgba(223, 176, 79, 0.14);
-  color: #dfb04f;
+  background: rgba(228, 71, 50, 0.16);
+  color: #ff705c;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1508,13 +1621,13 @@ onMounted(() => {
 }
 
 .portal-feature small {
-  color: #94a3b8;
+  color: #9da7b7;
   font-size: 11px;
 }
 
 .portal-tagline {
-  background: linear-gradient(135deg, #e8be63, #cfa03a);
-  color: #0b1628;
+  background: #e44732;
+  color: #ffffff;
   padding: 10px 16px;
   border-radius: 10px;
   font-size: 12px;
