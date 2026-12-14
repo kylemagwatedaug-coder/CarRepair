@@ -23,7 +23,7 @@ class SmsService
                 'api-key' => $apiKey,
                 'accept' => 'application/json',
             ])->timeout(15)->post('https://api.brevo.com/v3/transactionalSMS/send', [
-                'sender' => config('services.brevo.sender', 'CarRepair'),
+                'sender' => config('services.brevo.sms_sender', 'CarRepair'),
                 'recipient' => $recipient,
                 'content' => $message,
                 'type' => 'transactional',

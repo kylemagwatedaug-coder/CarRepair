@@ -457,7 +457,7 @@ class CarRepairApiTest extends TestCase
         config([
             'services.sms.driver' => 'brevo',
             'services.brevo.api_key' => 'test-brevo-key',
-            'services.brevo.sms_sender' => 'CarRepair',
+            'services.brevo.sms_sender' => 'CarCarePH',
         ]);
 
         $this->postJson("/api/repair-orders/{$orderId}/confirm")
@@ -471,7 +471,7 @@ class CarRepairApiTest extends TestCase
         Http::assertSent(function ($request) {
             return $request->url() === 'https://api.brevo.com/v3/transactionalSMS/send'
                 && $request->hasHeader('api-key', 'test-brevo-key')
-                && $request['sender'] === 'CarRepair'
+                && $request['sender'] === 'CarCarePH'
                 && $request['recipient'] === '639171234567'
                 && $request['type'] === 'transactional'
                 && str_contains($request['content'], 'CONFIRMED');
