@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\AppointmentConfirmedMail;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Invoice;
@@ -15,6 +16,7 @@ use Database\Seeders\CarRepairDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -385,7 +387,7 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/reports/inventory')->assertOk()->assertJsonStructure(['low_stock', 'total_parts']);
     }
 
-    public function test_public_booking_without_email_and_admin_sms_confirmation(): void
+    public function test_public_booking_without_phone_and_admin_email_confirmation(): void
     {
         $service = Service::create([
             'name' => 'Oil Change',
@@ -396,11 +398,11 @@ class CarRepairApiTest extends TestCase
 
         $date = now()->addDays(2)->toDateString();
 
-        // Book without email field
+        // Book with email only (no phone number)
         $bookingResponse = $this->postJson('/api/public/appointments', [
             'service_ids' => [$service->id],
             'full_name' => 'Carlo Mendoza',
-            'phone' => '09171234567',
+            'email' => 'carlo@gmail.com',
             'vehicle_make' => 'Honda',
             'vehicle_model' => 'Civic',
             'plate_no' => 'XYZ-9911',
@@ -408,17 +410,24 @@ class CarRepairApiTest extends TestCase
             'time_slot' => '09:30',
             'notes' => 'Synthetic oil please',
         ])->assertStatus(201)
-            ->assertJsonPath('data.status', 'Pending')
-            ->assertJsonPath('data.customer.email', null);
+            ->assertJsonPath('data.status', 'Pending');
 
         $orderId = $bookingResponse->json('data.id');
+        $customer = Customer::where('email', 'carlo@gmail.com')->firstOrFail();
+        $this->assertNull($customer->phone);
+
+        // Customer can look up by plate_no and email
+        $this->getJson('/api/public/appointments?plate_no=XYZ-9911&email=carlo@gmail.com')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $orderId);
 
         // Mechanic cannot confirm appointments
         $mechanicUser = User::factory()->create(['role' => 'mechanic', 'is_active' => true]);
         Sanctum::actingAs($mechanicUser);
         $this->postJson("/api/repair-orders/{$orderId}/confirm")->assertStatus(403);
 
-        // Admin can view appointments_only list and confirm with log driver fallback
+        // Admin can view appointments_only list and confirm with Gmail/SMTP mail driver
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         $emp = Employee::create([
             'full_name' => 'Ramon Dela Cruz',
@@ -432,83 +441,27 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/repair-orders?appointments_only=1')
             ->assertOk()
             ->assertJsonPath('data.0.id', $orderId)
+            ->assertJsonPath('data.0.customer.email', 'carlo@gmail.com')
             ->assertJsonPath('data.0.services.0.name', 'Oil Change');
 
-        config([
-            'services.sms.driver' => 'log',
-        ]);
+        Mail::fake();
+        config(['mail.default' => 'smtp']);
 
         $this->postJson("/api/repair-orders/{$orderId}/confirm", [
             'mechanic_id' => $emp->id,
+            'email_message' => 'See you at Bay 1!',
         ])->assertOk()
             ->assertJsonPath('data.status', 'Confirmed')
             ->assertJsonPath('data.mechanic_id', $emp->id)
-            ->assertJsonPath('data.sms_status', 'logged')
-            ->assertJsonPath('sms.status', 'logged');
+            ->assertJsonPath('data.email_status', 'sent')
+            ->assertJsonPath('email.driver', 'smtp')
+            ->assertJsonPath('email.recipient', 'carlo@gmail.com')
+            ->assertJsonPath('email.status', 'sent');
 
-        // Confirm with Brevo transactional SMS API mocked
-        Http::fake([
-            'https://api.brevo.com/v3/transactionalSMS/send' => Http::response([
-                'reference' => 'brevo-msg-001',
-                'messageId' => 98765,
-            ], 201),
-        ]);
-
-        config([
-            'services.sms.driver' => 'brevo',
-            'services.brevo.api_key' => 'test-brevo-key',
-            'services.brevo.sms_sender' => 'CarCarePH',
-        ]);
-
-        $this->postJson("/api/repair-orders/{$orderId}/confirm")
-            ->assertOk()
-            ->assertJsonPath('data.status', 'Confirmed')
-            ->assertJsonPath('data.sms_status', 'sent')
-            ->assertJsonPath('sms.driver', 'brevo')
-            ->assertJsonPath('sms.recipient', '639171234567')
-            ->assertJsonPath('sms.status', 'sent');
-
-        Http::assertSent(function ($request) {
-            return $request->url() === 'https://api.brevo.com/v3/transactionalSMS/send'
-                && $request->hasHeader('api-key', 'test-brevo-key')
-                && $request['sender'] === 'CarCarePH'
-                && $request['recipient'] === '639171234567'
-                && $request['type'] === 'transactional'
-                && str_contains($request['content'], 'CONFIRMED');
-        });
-
-        // Confirm with TextBee Android SMS gateway mocked
-        Http::fake([
-            'https://api.textbee.dev/api/v1/gateway/send-sms' => Http::response([
-                'data' => [
-                    'success' => true,
-                    'message' => 'SMS queued successfully',
-                    'smsBatchId' => 'tb-batch-001',
-                    'recipientCount' => 1,
-                ],
-            ], 200),
-        ]);
-
-        config([
-            'services.sms.driver' => 'textbee',
-            'services.textbee.api_key' => 'test-textbee-key',
-            'services.textbee.device_id' => 'device-123',
-        ]);
-
-        $this->postJson("/api/repair-orders/{$orderId}/confirm")
-            ->assertOk()
-            ->assertJsonPath('data.status', 'Confirmed')
-            ->assertJsonPath('data.sms_status', 'sent')
-            ->assertJsonPath('sms.driver', 'textbee')
-            ->assertJsonPath('sms.recipient', '+639171234567')
-            ->assertJsonPath('sms.status', 'sent');
-
-        Http::assertSent(function ($request) {
-            return $request->url() === 'https://api.textbee.dev/api/v1/gateway/send-sms'
-                && $request->hasHeader('x-api-key', 'test-textbee-key')
-                && $request['recipients'] === ['+639171234567']
-                && $request['deviceId'] === 'device-123'
-                && str_contains($request['message'], 'CONFIRMED');
+        Mail::assertSent(AppointmentConfirmedMail::class, function (AppointmentConfirmedMail $mail) use ($orderId) {
+            return $mail->hasTo('carlo@gmail.com')
+                && $mail->repairOrder->id === $orderId
+                && $mail->customMessage === 'See you at Bay 1!';
         });
     }
 }

@@ -179,7 +179,7 @@ export const moduleDefinitions = {
         endpoint: '/repair-orders',
         createLabel: 'New repair order',
         supportsStatusUpdate: true,
-        supportsConfirmSms: true,
+        supportsConfirmEmail: true,
         canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         supportsLineItems: true,
         columns: [
@@ -188,7 +188,9 @@ export const moduleDefinitions = {
             label: 'Order',
             render: (row) => `RO-${String(row.id).padStart(4, '0')}`,
             subRender: (row) =>
-              [row.customer?.full_name, row.customer?.phone].filter(Boolean).join(' · ') || '—',
+              [row.customer?.full_name, row.customer?.email || row.customer?.phone]
+                .filter(Boolean)
+                .join(' · ') || '—',
           },
           {
             key: 'vehicle',
@@ -217,7 +219,7 @@ export const moduleDefinitions = {
             render: (row) =>
               row.appointment_at ? String(row.appointment_at).replace('T', ' ').slice(0, 16) : 'Walk-in',
             subRender: (row) =>
-              row.sms_status ? `SMS: ${row.sms_status}` : '',
+              row.email_status ? `Email: ${row.email_status}` : '',
           },
           {
             key: 'labor_total',
@@ -274,7 +276,7 @@ export const moduleDefinitions = {
         endpoint: '/repair-orders?appointments_only=1',
         createLabel: 'New repair order',
         supportsStatusUpdate: true,
-        supportsConfirmSms: true,
+        supportsConfirmEmail: true,
         canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         supportsLineItems: true,
         columns: [
@@ -283,7 +285,9 @@ export const moduleDefinitions = {
             label: 'Order',
             render: (row) => `RO-${String(row.id).padStart(4, '0')}`,
             subRender: (row) =>
-              [row.customer?.full_name, row.customer?.phone].filter(Boolean).join(' · ') || '—',
+              [row.customer?.full_name, row.customer?.email || row.customer?.phone]
+                .filter(Boolean)
+                .join(' · ') || '—',
           },
           {
             key: 'vehicle',
@@ -307,7 +311,7 @@ export const moduleDefinitions = {
             render: (row) =>
               row.appointment_at ? String(row.appointment_at).replace('T', ' ').slice(0, 16) : 'Walk-in',
             subRender: (row) =>
-              row.sms_status ? `SMS: ${row.sms_status}` : 'SMS not sent',
+              row.email_status ? `Email: ${row.email_status}` : 'Email not sent',
           },
           {
             key: 'labor_total',

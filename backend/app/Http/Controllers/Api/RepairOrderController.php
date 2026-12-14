@@ -4,16 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Api\SaveRepairOrderRequest;
 use App\Http\Requests\Api\UpdateRepairOrderStatusRequest;
+use App\Mail\AppointmentConfirmedMail;
 use App\Models\Part;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Vehicle;
-use App\Services\SmsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -102,7 +103,7 @@ class RepairOrderController extends ApiController
         return $this->updated($repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']));
     }
 
-    public function confirm(Request $request, RepairOrder $repairOrder, SmsService $smsService): JsonResponse
+    public function confirm(Request $request, RepairOrder $repairOrder): JsonResponse
     {
         Gate::authorize('confirm', $repairOrder);
 
@@ -114,7 +115,7 @@ class RepairOrderController extends ApiController
 
         $validated = $request->validate([
             'mechanic_id' => ['nullable', 'integer', 'exists:employees,id'],
-            'sms_message' => ['nullable', 'string', 'max:320'],
+            'email_message' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $updates = [
@@ -129,35 +130,39 @@ class RepairOrderController extends ApiController
         $repairOrder->update($updates);
         $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
 
-        $phone = trim((string) ($repairOrder->customer?->phone ?? ''));
-        $smsMessage = $validated['sms_message'] ?? $this->buildConfirmationSms($repairOrder);
-
-        $smsResult = [
+        $email = trim((string) ($repairOrder->customer?->email ?? ''));
+        $mailer = (string) config('mail.default', 'log');
+        $emailResult = [
             'status' => 'failed',
-            'driver' => (string) config('services.sms.driver', 'log'),
-            'recipient' => $phone,
+            'driver' => $mailer,
+            'recipient' => $email,
         ];
 
-        if ($phone === '') {
-            $smsResult['error'] = 'Customer has no phone number on file.';
-            $repairOrder->update(['sms_status' => 'failed']);
+        if ($email === '') {
+            $emailResult['error'] = 'Customer has no email address on file.';
+            $repairOrder->update(['email_status' => 'failed']);
         } else {
             try {
-                $smsResult = $smsService->send($phone, $smsMessage);
+                Mail::to($email)->send(new AppointmentConfirmedMail(
+                    $repairOrder,
+                    $validated['email_message'] ?? null
+                ));
+                $emailStatus = $mailer === 'log' ? 'logged' : 'sent';
+                $emailResult['status'] = $emailStatus;
                 $repairOrder->update([
-                    'sms_status' => $smsResult['status'] ?? 'sent',
-                    'sms_sent_at' => now(),
+                    'email_status' => $emailStatus,
+                    'email_sent_at' => now(),
                 ]);
             } catch (Throwable $e) {
-                $smsResult['error'] = $e->getMessage();
-                $repairOrder->update(['sms_status' => 'failed']);
+                $emailResult['error'] = $e->getMessage();
+                $repairOrder->update(['email_status' => 'failed']);
             }
         }
 
         return response()->json([
             'message' => 'Repair order confirmed.',
             'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']),
-            'sms' => $smsResult,
+            'email' => $emailResult,
         ]);
     }
 
@@ -267,26 +272,5 @@ class RepairOrderController extends ApiController
         if ($totals !== []) {
             $order->update($totals);
         }
-    }
-
-    private function buildConfirmationSms(RepairOrder $repairOrder): string
-    {
-        $fullName = trim((string) ($repairOrder->customer?->full_name ?: 'Customer'));
-        $firstName = explode(' ', $fullName)[0] ?: 'Customer';
-        $serviceNames = $repairOrder->services->pluck('name')->filter()->implode(', ') ?: 'Auto Service';
-        $when = $repairOrder->appointment_at
-            ? $repairOrder->appointment_at->format('M d, g:i A')
-            : 'your schedule';
-        $plate = $repairOrder->vehicle?->plate_no ? " ({$repairOrder->vehicle->plate_no})" : '';
-
-        $message = "CarRepair: Hi {$firstName}, your {$serviceNames} appt{$plate} on {$when} is CONFIRMED. Ref #RO-{$repairOrder->id}.";
-        if (strlen($message) <= 160) {
-            return $message;
-        }
-
-        $shortServices = strlen($serviceNames) > 36 ? substr($serviceNames, 0, 33) . '...' : $serviceNames;
-        $message = "CarRepair: Hi {$firstName}, {$shortServices}{$plate} on {$when} CONFIRMED. Ref #RO-{$repairOrder->id}.";
-
-        return strlen($message) <= 160 ? $message : substr($message, 0, 157) . '...';
     }
 }

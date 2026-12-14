@@ -87,9 +87,12 @@ class PublicAppointmentController extends Controller
 
         $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
         $normalizedPlate = strtoupper(trim($data['plate_no']));
-        $normalizedPhone = trim($data['phone']);
+        $normalizedEmail = strtolower(trim($data['email']));
+        $normalizedPhone = isset($data['phone']) && trim((string) $data['phone']) !== ''
+            ? trim((string) $data['phone'])
+            : null;
 
-        $order = DB::transaction(function () use ($data, $services, $appointmentAt, $normalizedPlate, $normalizedPhone) {
+        $order = DB::transaction(function () use ($data, $services, $appointmentAt, $normalizedPlate, $normalizedEmail, $normalizedPhone) {
             $slotCount = RepairOrder::where('appointment_at', $appointmentAt)
                 ->whereNotIn('status', ['Cancelled'])
                 ->lockForUpdate()
@@ -105,10 +108,10 @@ class PublicAppointmentController extends Controller
 
             if ($existingVehicle) {
                 $customer = $existingVehicle->customer;
-                $phoneMatches = trim((string) $customer->phone) === $normalizedPhone;
-                $emailMatches = ! empty($data['email']) && strcasecmp((string) $customer->email, $data['email']) === 0;
+                $emailMatches = $customer->email && strcasecmp((string) $customer->email, $normalizedEmail) === 0;
+                $phoneMatches = $normalizedPhone !== null && trim((string) $customer->phone) === $normalizedPhone;
 
-                if (! $phoneMatches && ! $emailMatches) {
+                if (! $emailMatches && ! $phoneMatches) {
                     throw ValidationException::withMessages([
                         'plate_no' => ['This plate number is registered to another customer contact.'],
                     ]);
@@ -116,8 +119,8 @@ class PublicAppointmentController extends Controller
 
                 $customer->update([
                     'full_name' => $data['full_name'],
-                    'phone' => $normalizedPhone,
-                    'email' => $data['email'] ?? $customer->email,
+                    'phone' => $normalizedPhone ?? $customer->phone,
+                    'email' => $normalizedEmail,
                 ]);
 
                 $existingVehicle->update([
@@ -126,26 +129,21 @@ class PublicAppointmentController extends Controller
                 ]);
                 $vehicle = $existingVehicle;
             } else {
-                $customerQuery = Customer::query();
-                if (! empty($data['email'])) {
-                    $customer = $customerQuery->where('email', $data['email'])
-                        ->orWhere('phone', $normalizedPhone)
-                        ->first();
-                } else {
-                    $customer = $customerQuery->where('phone', $normalizedPhone)->first();
-                }
+                $customer = Customer::where('email', $normalizedEmail)
+                    ->when($normalizedPhone, fn ($q) => $q->orWhere('phone', $normalizedPhone))
+                    ->first();
 
                 if ($customer) {
                     $customer->update([
                         'full_name' => $data['full_name'],
-                        'phone' => $normalizedPhone,
-                        'email' => $data['email'] ?? $customer->email,
+                        'phone' => $normalizedPhone ?? $customer->phone,
+                        'email' => $normalizedEmail,
                     ]);
                 } else {
                     $customer = Customer::create([
                         'full_name' => $data['full_name'],
                         'phone' => $normalizedPhone,
-                        'email' => $data['email'] ?? null,
+                        'email' => $normalizedEmail,
                     ]);
                 }
 
@@ -206,15 +204,27 @@ class PublicAppointmentController extends Controller
     {
         $data = $request->validate([
             'plate_no' => ['required', 'string', 'max:30'],
-            'phone' => ['required', 'string', 'max:30'],
+            'email' => ['required_without:phone', 'nullable', 'email', 'max:150'],
+            'phone' => ['required_without:email', 'nullable', 'string', 'max:30'],
         ]);
 
         $plate = strtoupper(trim($data['plate_no']));
-        $phone = trim($data['phone']);
+        $email = isset($data['email']) && trim((string) $data['email']) !== ''
+            ? strtolower(trim((string) $data['email']))
+            : null;
+        $phone = isset($data['phone']) && trim((string) $data['phone']) !== ''
+            ? trim((string) $data['phone'])
+            : null;
 
         $orders = RepairOrder::with(['vehicle', 'services'])
             ->whereHas('vehicle', fn ($q) => $q->where('plate_no', $plate))
-            ->whereHas('customer', fn ($q) => $q->where('phone', $phone))
+            ->whereHas('customer', function ($q) use ($email, $phone) {
+                if ($email !== null) {
+                    $q->where('email', $email);
+                } else {
+                    $q->where('phone', $phone);
+                }
+            })
             ->whereNotNull('appointment_at')
             ->latest('appointment_at')
             ->limit(10)

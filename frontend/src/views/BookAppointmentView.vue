@@ -54,7 +54,7 @@ const lightboxPhoto = ref(null)
 // My Appointments lookup modal
 const myAppointmentsOpen = ref(false)
 const lookupPlate = ref('')
-const lookupPhone = ref('')
+const lookupEmail = ref('')
 const lookupLoading = ref(false)
 const lookupError = ref('')
 const lookupResults = ref([])
@@ -80,7 +80,7 @@ const vehicleMakes = [
 const form = reactive({
   service_ids: [],
   full_name: '',
-  phone: '',
+  email: '',
   vehicle_make: '',
   vehicle_model: '',
   plate_no: '',
@@ -259,7 +259,7 @@ async function submitAppointment() {
     confirmation.value = data.data
     modalStep.value = 3
     lookupPlate.value = data.data.vehicle?.plate_no || form.plate_no
-    lookupPhone.value = form.phone
+    lookupEmail.value = form.email.trim()
     await loadSlots()
   } catch (err) {
     submitError.value = formatApiError(err, 'Unable to confirm appointment. Please check your entries.')
@@ -286,7 +286,7 @@ async function searchAppointments() {
     const { data } = await api.get('/public/appointments', {
       params: {
         plate_no: lookupPlate.value.trim(),
-        phone: lookupPhone.value.trim(),
+        email: lookupEmail.value.trim(),
       },
     })
     lookupResults.value = data.data || []
@@ -695,9 +695,9 @@ onMounted(() => {
                 </div>
 
                 <div class="field">
-                  <label for="cust-phone">Phone Number <em>*</em></label>
-                  <input id="cust-phone" v-model="form.phone" type="text" placeholder="09XXXXXXXXX" required />
-                  <span v-if="fieldErrors.phone" class="field-error">{{ fieldErrors.phone[0] }}</span>
+                  <label for="cust-email">Email Address (Gmail) <em>*</em></label>
+                  <input id="cust-email" v-model="form.email" type="email" placeholder="example@gmail.com" required />
+                  <span v-if="fieldErrors.email" class="field-error">{{ fieldErrors.email[0] }}</span>
                 </div>
               </div>
 
@@ -835,7 +835,7 @@ onMounted(() => {
 
         <div class="modal-body">
           <p class="text-xs text-slate-600 m-0">
-            Enter your vehicle plate number and the phone number used when booking to check your appointment status.
+            Enter your vehicle plate number and the email address used when booking to check your appointment status.
           </p>
 
           <form class="portal-form-split" @submit.prevent="searchAppointments">
@@ -844,8 +844,8 @@ onMounted(() => {
               <input id="lookup-plate" v-model="lookupPlate" type="text" placeholder="ABC 1234" required />
             </div>
             <div class="field">
-              <label for="lookup-phone">Phone Number</label>
-              <input id="lookup-phone" v-model="lookupPhone" type="text" placeholder="09XXXXXXXXX" required />
+              <label for="lookup-email">Email Address</label>
+              <input id="lookup-email" v-model="lookupEmail" type="email" placeholder="example@gmail.com" required />
             </div>
             <div class="flex items-end">
               <button type="submit" class="portal-gold-btn w-full justify-center" :disabled="lookupLoading">
@@ -881,7 +881,7 @@ onMounted(() => {
           </div>
 
           <div v-else-if="lookupSearched && !lookupLoading" class="empty">
-            No scheduled appointments matched that plate number and phone number.
+            No scheduled appointments matched that plate number and email address.
           </div>
         </div>
       </div>

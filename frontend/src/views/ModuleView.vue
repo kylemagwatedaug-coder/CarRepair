@@ -55,8 +55,8 @@ const statusValue = ref('Pending')
 
 const confirmModalRow = ref(null)
 const confirmMechanicId = ref('')
-const confirmSmsMessage = ref('')
-const smsNotice = ref(null)
+const confirmEmailMessage = ref('')
+const confirmNotice = ref(null)
 
 const stockModalRow = ref(null)
 const stockChange = ref(1)
@@ -95,25 +95,18 @@ function badgeClass(value) {
 }
 
 function canConfirmRow(row) {
-  if (!activeTab.value?.supportsConfirmSms) return false
+  if (!activeTab.value?.supportsConfirmEmail) return false
   if (activeTab.value.canConfirmRoles && !activeTab.value.canConfirmRoles.includes(auth.user?.role)) {
     return false
   }
-  return row.status === 'Pending' || (row.status === 'Confirmed' && row.sms_status === 'failed')
+  return row.status === 'Pending' || (row.status === 'Confirmed' && row.email_status === 'failed')
 }
 
-function buildDefaultSmsPreview(row) {
-  const fullName = String(row.customer?.full_name || 'Customer').trim()
-  const firstName = fullName.split(/\s+/)[0] || 'Customer'
+function buildDefaultEmailNote(row) {
   const servicesText = Array.isArray(row.services) && row.services.length
     ? row.services.map((s) => s.name).join(', ')
-    : 'Auto Service'
-  const when = row.appointment_at
-    ? String(row.appointment_at).replace('T', ' ').slice(0, 16)
-    : 'your schedule'
-  const plate = row.vehicle?.plate_no ? ` (${row.vehicle.plate_no})` : ''
-  const msg = `CarRepair: Hi ${firstName}, your ${servicesText} appt${plate} on ${when} is CONFIRMED. Ref #RO-${row.id}.`
-  return msg.length <= 160 ? msg : `${msg.slice(0, 157)}...`
+    : 'your requested service'
+  return `Please arrive 10 minutes before your schedule for ${servicesText}. Thank you!`
 }
 
 function isFieldRequired(field) {
@@ -285,7 +278,7 @@ async function saveStatus() {
 async function openConfirmModal(row) {
   confirmModalRow.value = row
   confirmMechanicId.value = row.mechanic_id || ''
-  confirmSmsMessage.value = buildDefaultSmsPreview(row)
+  confirmEmailMessage.value = buildDefaultEmailNote(row)
   formError.value = ''
   if (!relationOptions['/employees']?.length) {
     try {
@@ -297,38 +290,37 @@ async function openConfirmModal(row) {
   }
 }
 
-async function saveConfirmAndSms() {
+async function saveConfirmAndEmail() {
   if (!confirmModalRow.value) return
   saving.value = true
   formError.value = ''
   try {
     const { data } = await api.post(`/repair-orders/${confirmModalRow.value.id}/confirm`, {
       mechanic_id: confirmMechanicId.value ? Number(confirmMechanicId.value) : null,
-      sms_message: confirmSmsMessage.value.trim() || null,
+      email_message: confirmEmailMessage.value.trim() || null,
     })
     const orderCode = `RO-${String(confirmModalRow.value.id).padStart(4, '0')}`
-    const sms = data.sms || {}
-    if (sms.status === 'sent') {
-      const via = sms.driver ? ` via ${sms.driver.toUpperCase()}` : ''
-      smsNotice.value = {
+    const email = data.email || {}
+    if (email.status === 'sent') {
+      confirmNotice.value = {
         type: 'success',
-        text: `${orderCode} confirmed and SMS sent${via} to ${sms.recipient || confirmModalRow.value.customer?.phone}.`,
+        text: `${orderCode} confirmed and confirmation email sent to ${email.recipient || confirmModalRow.value.customer?.email}.`,
       }
-    } else if (sms.status === 'logged') {
-      smsNotice.value = {
+    } else if (email.status === 'logged') {
+      confirmNotice.value = {
         type: 'info',
-        text: `${orderCode} confirmed. SMS logged for ${sms.recipient || confirmModalRow.value.customer?.phone} (SMS_DRIVER=log; configure TextBee or Brevo in backend/.env for live SMS).`,
+        text: `${orderCode} confirmed. Email logged for ${email.recipient || confirmModalRow.value.customer?.email} (MAIL_MAILER=log; configure Gmail SMTP in backend/.env for live Gmail delivery).`,
       }
     } else {
-      smsNotice.value = {
+      confirmNotice.value = {
         type: 'error',
-        text: `${orderCode} confirmed, but SMS failed: ${sms.error || 'Unknown SMS error'}`,
+        text: `${orderCode} confirmed, but email failed: ${email.error || 'Unknown email error'}`,
       }
     }
     confirmModalRow.value = null
     await fetchRecords(pagination.value.current_page)
   } catch (err) {
-    formError.value = formatApiError(err, 'Unable to confirm appointment and send SMS.')
+    formError.value = formatApiError(err, 'Unable to confirm appointment and send email.')
   } finally {
     saving.value = false
   }
@@ -456,18 +448,18 @@ watch(activeTabIndex, () => {
   </div>
 
   <div
-    v-if="smsNotice"
+    v-if="confirmNotice"
     class="mb-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
     :class="
-      smsNotice.type === 'success'
+      confirmNotice.type === 'success'
         ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-        : smsNotice.type === 'info'
+        : confirmNotice.type === 'info'
           ? 'border-sky-200 bg-sky-50 text-sky-900'
           : 'border-rose-200 bg-rose-50 text-rose-800'
     "
   >
-    <span>{{ smsNotice.text }}</span>
-    <button type="button" class="icon-btn" @click="smsNotice = null">
+    <span>{{ confirmNotice.text }}</span>
+    <button type="button" class="icon-btn" @click="confirmNotice = null">
       <X class="w-4 h-4" />
     </button>
   </div>
@@ -524,7 +516,7 @@ watch(activeTabIndex, () => {
                   @click="openConfirmModal(row)"
                 >
                   <CheckCircle2 class="w-3.5 h-3.5" />
-                  {{ row.status === 'Confirmed' ? 'Retry SMS' : 'Confirm & SMS' }}
+                  {{ row.status === 'Confirmed' ? 'Retry Email' : 'Confirm & Email' }}
                 </button>
 
                 <button
@@ -740,11 +732,11 @@ watch(activeTabIndex, () => {
     </form>
   </div>
 
-  <!-- Confirm Appointment & Send SMS Modal -->
+  <!-- Confirm Appointment & Send Email Modal -->
   <div v-if="confirmModalRow" class="modal-backdrop" @click.self="confirmModalRow = null">
-    <form class="modal-card" @submit.prevent="saveConfirmAndSms">
+    <form class="modal-card" @submit.prevent="saveConfirmAndEmail">
       <div class="modal-head">
-        <h3>Confirm &amp; Send SMS — RO-{{ String(confirmModalRow.id).padStart(4, '0') }}</h3>
+        <h3>Confirm &amp; Send Email — RO-{{ String(confirmModalRow.id).padStart(4, '0') }}</h3>
         <button type="button" class="icon-btn" @click="confirmModalRow = null">
           <X class="w-4 h-4" />
         </button>
@@ -755,7 +747,7 @@ watch(activeTabIndex, () => {
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
           <div>
             <strong>Customer:</strong> {{ confirmModalRow.customer?.full_name || '—' }}
-            <span class="text-slate-500">({{ confirmModalRow.customer?.phone || 'No phone' }})</span>
+            <span class="text-slate-500">({{ confirmModalRow.customer?.email || 'No email' }})</span>
           </div>
           <div>
             <strong>Vehicle:</strong>
@@ -782,24 +774,23 @@ watch(activeTabIndex, () => {
         </div>
 
         <div class="field">
-          <label for="confirm-sms">SMS Message to {{ confirmModalRow.customer?.phone || 'Customer' }}</label>
+          <label for="confirm-email-msg">
+            Note / Message to {{ confirmModalRow.customer?.email || 'Customer Email' }}
+          </label>
           <textarea
-            id="confirm-sms"
-            v-model="confirmSmsMessage"
+            id="confirm-email-msg"
+            v-model="confirmEmailMessage"
             rows="3"
-            maxlength="320"
-            required
+            maxlength="1000"
+            placeholder="Optional reminder or instructions for the customer..."
           />
-          <small class="text-xs text-slate-500">
-            {{ confirmSmsMessage.length }} / 160 chars (1 standard GSM SMS segment)
-          </small>
         </div>
       </div>
       <div class="modal-foot">
         <button type="button" class="outline" @click="confirmModalRow = null">Cancel</button>
-        <button type="submit" class="primary" :disabled="saving || !confirmModalRow.customer?.phone">
+        <button type="submit" class="primary" :disabled="saving || !confirmModalRow.customer?.email">
           <Send class="w-4 h-4" />
-          {{ saving ? 'Sending...' : 'Confirm & Send SMS' }}
+          {{ saving ? 'Sending...' : 'Confirm & Send Email' }}
         </button>
       </div>
     </form>
