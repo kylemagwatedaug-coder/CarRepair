@@ -14,6 +14,7 @@ use App\Models\Vehicle;
 use Database\Seeders\CarRepairDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -382,5 +383,98 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/reports/sales')->assertOk()->assertJsonStructure(['payments', 'invoices', 'records']);
         $this->getJson('/api/reports/repairs')->assertOk();
         $this->getJson('/api/reports/inventory')->assertOk()->assertJsonStructure(['low_stock', 'total_parts']);
+    }
+
+    public function test_public_booking_without_email_and_admin_sms_confirmation(): void
+    {
+        $service = Service::create([
+            'name' => 'Oil Change',
+            'labor_hours' => 1.0,
+            'base_price' => 500,
+            'is_active' => true,
+        ]);
+
+        $date = now()->addDays(2)->toDateString();
+
+        // Book without email field
+        $bookingResponse = $this->postJson('/api/public/appointments', [
+            'service_ids' => [$service->id],
+            'full_name' => 'Carlo Mendoza',
+            'phone' => '09171234567',
+            'vehicle_make' => 'Honda',
+            'vehicle_model' => 'Civic',
+            'plate_no' => 'XYZ-9911',
+            'preferred_date' => $date,
+            'time_slot' => '09:30',
+            'notes' => 'Synthetic oil please',
+        ])->assertStatus(201)
+            ->assertJsonPath('data.status', 'Pending')
+            ->assertJsonPath('data.customer.email', null);
+
+        $orderId = $bookingResponse->json('data.id');
+
+        // Mechanic cannot confirm appointments
+        $mechanicUser = User::factory()->create(['role' => 'mechanic', 'is_active' => true]);
+        Sanctum::actingAs($mechanicUser);
+        $this->postJson("/api/repair-orders/{$orderId}/confirm")->assertStatus(403);
+
+        // Admin can view appointments_only list and confirm with log driver fallback
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $emp = Employee::create([
+            'full_name' => 'Ramon Dela Cruz',
+            'email' => 'ramon@example.test',
+            'position' => 'Senior Mechanic',
+            'status' => 'Active',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/repair-orders?appointments_only=1')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $orderId)
+            ->assertJsonPath('data.0.services.0.name', 'Oil Change');
+
+        config([
+            'services.sms.driver' => 'log',
+        ]);
+
+        $this->postJson("/api/repair-orders/{$orderId}/confirm", [
+            'mechanic_id' => $emp->id,
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'Confirmed')
+            ->assertJsonPath('data.mechanic_id', $emp->id)
+            ->assertJsonPath('data.sms_status', 'logged')
+            ->assertJsonPath('sms.status', 'logged');
+
+        // Confirm with Brevo transactional SMS API mocked
+        Http::fake([
+            'https://api.brevo.com/v3/transactionalSMS/send' => Http::response([
+                'reference' => 'brevo-msg-001',
+                'messageId' => 98765,
+            ], 201),
+        ]);
+
+        config([
+            'services.sms.driver' => 'brevo',
+            'services.brevo.api_key' => 'test-brevo-key',
+            'services.brevo.sms_sender' => 'CarRepair',
+        ]);
+
+        $this->postJson("/api/repair-orders/{$orderId}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'Confirmed')
+            ->assertJsonPath('data.sms_status', 'sent')
+            ->assertJsonPath('sms.driver', 'brevo')
+            ->assertJsonPath('sms.recipient', '639171234567')
+            ->assertJsonPath('sms.status', 'sent');
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.brevo.com/v3/transactionalSMS/send'
+                && $request->hasHeader('api-key', 'test-brevo-key')
+                && $request['sender'] === 'CarRepair'
+                && $request['recipient'] === '639171234567'
+                && $request['type'] === 'transactional'
+                && str_contains($request['content'], 'CONFIRMED');
+        });
     }
 }

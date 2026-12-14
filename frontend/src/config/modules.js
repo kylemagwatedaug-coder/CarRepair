@@ -13,6 +13,7 @@ export function formatDate(value) {
 
 export const REPAIR_STATUSES = [
   'Pending',
+  'Confirmed',
   'Diagnosing',
   'Waiting Approval',
   'In Progress',
@@ -178,13 +179,16 @@ export const moduleDefinitions = {
         endpoint: '/repair-orders',
         createLabel: 'New repair order',
         supportsStatusUpdate: true,
+        supportsConfirmSms: true,
+        canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         supportsLineItems: true,
         columns: [
           {
             key: 'id',
             label: 'Order',
             render: (row) => `RO-${String(row.id).padStart(4, '0')}`,
-            subRender: (row) => row.customer?.full_name || '—',
+            subRender: (row) =>
+              [row.customer?.full_name, row.customer?.phone].filter(Boolean).join(' · ') || '—',
           },
           {
             key: 'vehicle',
@@ -193,16 +197,121 @@ export const moduleDefinitions = {
               row.vehicle ? `${row.vehicle.make} ${row.vehicle.model}` : '—',
             subRender: (row) => row.vehicle?.plate_no || '',
           },
-          { key: 'mechanic.full_name', label: 'Mechanic' },
+          {
+            key: 'services',
+            label: 'Availed Services',
+            render: (row) =>
+              Array.isArray(row.services) && row.services.length
+                ? row.services.map((s) => s.name).join(', ')
+                : 'No services selected',
+            subRender: (row) =>
+              row.mechanic?.full_name
+                ? `Mechanic: ${row.mechanic.full_name}`
+                : row.notes
+                  ? `Note: ${row.notes}`
+                  : '',
+          },
           {
             key: 'appointment_at',
             label: 'Appointment',
             render: (row) =>
               row.appointment_at ? String(row.appointment_at).replace('T', ' ').slice(0, 16) : 'Walk-in',
+            subRender: (row) =>
+              row.sms_status ? `SMS: ${row.sms_status}` : '',
           },
           {
             key: 'labor_total',
             label: 'Totals',
+            render: (row) =>
+              formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
+          },
+          { key: 'status', label: 'Status', badge: true },
+        ],
+        fields: [
+          {
+            name: 'customer_id',
+            label: 'Customer',
+            type: 'select',
+            required: true,
+            optionEndpoint: '/customers',
+            optionLabel: (item) => item.full_name,
+          },
+          {
+            name: 'vehicle_id',
+            label: 'Vehicle',
+            type: 'select',
+            required: true,
+            optionEndpoint: '/vehicles',
+            dependsOn: 'customer_id',
+            optionLabel: (item) =>
+              `${item.plate_no} — ${item.make} ${item.model} (${item.customer?.full_name || ''})`,
+          },
+          {
+            name: 'mechanic_id',
+            label: 'Assigned Mechanic',
+            type: 'select',
+            optionEndpoint: '/employees',
+            optionLabel: (item) => `${item.full_name} (${item.position})`,
+          },
+          {
+            name: 'status',
+            label: 'Status',
+            type: 'select',
+            required: true,
+            createOnly: true,
+            default: 'Pending',
+            options: REPAIR_STATUSES.map((s) => ({ value: s, label: s })),
+          },
+          { name: 'diagnosis', label: 'Diagnosis', type: 'textarea' },
+          { name: 'notes', label: 'Notes', type: 'textarea' },
+          { name: 'labor_total', label: 'Labor Total', type: 'number', default: 0, step: '0.01' },
+          { name: 'parts_total', label: 'Parts Total', type: 'number', default: 0, step: '0.01' },
+        ],
+      },
+      {
+        key: 'appointments',
+        label: 'Customer Appointments',
+        endpoint: '/repair-orders?appointments_only=1',
+        createLabel: 'New repair order',
+        supportsStatusUpdate: true,
+        supportsConfirmSms: true,
+        canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        supportsLineItems: true,
+        columns: [
+          {
+            key: 'id',
+            label: 'Order',
+            render: (row) => `RO-${String(row.id).padStart(4, '0')}`,
+            subRender: (row) =>
+              [row.customer?.full_name, row.customer?.phone].filter(Boolean).join(' · ') || '—',
+          },
+          {
+            key: 'vehicle',
+            label: 'Vehicle',
+            render: (row) =>
+              row.vehicle ? `${row.vehicle.make} ${row.vehicle.model}` : '—',
+            subRender: (row) => row.vehicle?.plate_no || '',
+          },
+          {
+            key: 'services',
+            label: 'Availed Services',
+            render: (row) =>
+              Array.isArray(row.services) && row.services.length
+                ? row.services.map((s) => s.name).join(', ')
+                : 'No services selected',
+            subRender: (row) => (row.notes ? `Note: ${row.notes}` : ''),
+          },
+          {
+            key: 'appointment_at',
+            label: 'Schedule',
+            render: (row) =>
+              row.appointment_at ? String(row.appointment_at).replace('T', ' ').slice(0, 16) : 'Walk-in',
+            subRender: (row) =>
+              row.sms_status ? `SMS: ${row.sms_status}` : 'SMS not sent',
+          },
+          {
+            key: 'labor_total',
+            label: 'Estimate',
             render: (row) =>
               formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
           },

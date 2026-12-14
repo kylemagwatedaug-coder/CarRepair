@@ -18,8 +18,9 @@ Base URL: `http://127.0.0.1:8000/api` (or `/api` via Vite dev proxy)
 - `GET|POST /customers`, `GET|PUT|PATCH|DELETE /customers/{customer}`
 - `GET|POST /vehicles`, `GET|PUT|PATCH|DELETE /vehicles/{vehicle}`
 - `GET|POST /services`, `GET|PUT|PATCH|DELETE /services/{service}`
-- `GET|POST /repair-orders`, `GET|PUT|PATCH|DELETE /repair-orders/{repairOrder}` (supports optional `services` and `parts` line-item arrays)
+- `GET|POST /repair-orders`, `GET|PUT|PATCH|DELETE /repair-orders/{repairOrder}` (supports optional `services` and `parts` line-item arrays, plus `?appointments_only=1` filter)
 - `PATCH /repair-orders/{repairOrder}/status`
+- `POST /repair-orders/{repairOrder}/confirm` -> marks repair order `Confirmed`, optionally assigns `mechanic_id`, and dispatches SMS confirmation to customer's phone
 - `GET|POST /parts`, `GET|PUT|PATCH|DELETE /parts/{part}`
 - `POST /parts/{part}/stock-adjustment` with `{ "change": 5, "reason": "Stock received" }`
 - `GET|POST /suppliers`, `GET|PUT|PATCH|DELETE /suppliers/{supplier}`

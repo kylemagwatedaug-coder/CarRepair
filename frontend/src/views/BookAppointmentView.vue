@@ -81,7 +81,6 @@ const form = reactive({
   service_ids: [],
   full_name: '',
   phone: '',
-  email: '',
   vehicle_make: '',
   vehicle_model: '',
   plate_no: '',
@@ -255,7 +254,6 @@ async function submitAppointment() {
   try {
     const { data } = await api.post('/public/appointments', {
       ...form,
-      email: form.email.trim() || null,
       notes: form.notes.trim() || null,
     })
     confirmation.value = data.data
@@ -705,12 +703,6 @@ onMounted(() => {
                   <input id="cust-phone" v-model="form.phone" type="text" placeholder="09XXXXXXXXX" required />
                   <span v-if="fieldErrors.phone" class="field-error">{{ fieldErrors.phone[0] }}</span>
                 </div>
-
-                <div class="field">
-                  <label for="cust-email">Email Address</label>
-                  <input id="cust-email" v-model="form.email" type="email" placeholder="Enter your email" />
-                  <span v-if="fieldErrors.email" class="field-error">{{ fieldErrors.email[0] }}</span>
-                </div>
               </div>
 
               <!-- Vehicle Info -->
@@ -886,7 +878,7 @@ onMounted(() => {
                   <td>{{ item.service }}</td>
                   <td>{{ item.vehicle }}</td>
                   <td>{{ formatSlotTime(item.appointment_at) }}</td>
-                  <td><span class="badge warn">{{ item.status }}</span></td>
+                  <td><span class="badge" :class="item.status === 'Confirmed' || item.status === 'Completed' ? 'good' : item.status === 'Ready for Pickup' || item.status === 'Quality Check' ? 'blue' : item.status === 'Cancelled' ? 'muted' : 'warn'">{{ item.status }}</span></td>
                 </tr>
               </tbody>
             </table>

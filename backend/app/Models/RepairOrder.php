@@ -8,6 +8,7 @@ class RepairOrder extends Model
 {
     public const STATUSES = [
         'Pending',
+        'Confirmed',
         'Diagnosing',
         'Waiting Approval',
         'In Progress',
@@ -22,9 +23,12 @@ class RepairOrder extends Model
         'vehicle_id',
         'mechanic_id',
         'appointment_at',
+        'confirmed_at',
         'opened_at',
         'closed_at',
         'status',
+        'sms_status',
+        'sms_sent_at',
         'diagnosis',
         'notes',
         'labor_total',
@@ -33,6 +37,8 @@ class RepairOrder extends Model
 
     protected $casts = [
         'appointment_at' => 'datetime',
+        'confirmed_at' => 'datetime',
+        'sms_sent_at' => 'datetime',
         'opened_at' => 'datetime',
         'closed_at' => 'datetime',
         'labor_total' => 'decimal:2',

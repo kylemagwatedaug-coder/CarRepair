@@ -39,6 +39,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::apiResource('services', ServiceController::class);
     Route::apiResource('repair-orders', RepairOrderController::class);
     Route::patch('/repair-orders/{repairOrder}/status', [RepairOrderController::class, 'updateStatus']);
+    Route::post('/repair-orders/{repairOrder}/confirm', [RepairOrderController::class, 'confirm']);
     Route::apiResource('parts', PartController::class);
     Route::post('/parts/{part}/stock-adjustment', [PartController::class, 'adjustStock']);
     Route::apiResource('suppliers', SupplierController::class);

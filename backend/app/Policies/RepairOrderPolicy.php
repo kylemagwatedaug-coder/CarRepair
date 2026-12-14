@@ -32,6 +32,11 @@ class RepairOrderPolicy
         return $user->hasRole('admin', 'manager', 'service_advisor', 'mechanic', 'staff');
     }
 
+    public function confirm(User $user, RepairOrder $repairOrder): bool
+    {
+        return $user->hasRole('admin', 'manager', 'service_advisor', 'staff');
+    }
+
     public function delete(User $user, RepairOrder $repairOrder): bool
     {
         return $user->hasRole('admin', 'manager');

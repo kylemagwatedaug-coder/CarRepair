@@ -32,7 +32,7 @@ function formatCurrency(value) {
 }
 
 function statusClass(status) {
-  if (status === 'Completed') return 'good'
+  if (status === 'Completed' || status === 'Confirmed') return 'good'
   if (status === 'Waiting Approval' || status === 'Pending') return 'warn'
   if (status === 'Quality Check' || status === 'Ready for Pickup') return 'blue'
   if (status === 'Cancelled') return 'muted'

@@ -11,6 +11,8 @@ import {
   ClipboardList,
   Printer,
   RotateCcw,
+  CheckCircle2,
+  Send,
   X,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
@@ -51,6 +53,11 @@ const relationOptions = reactive({})
 const statusModalRow = ref(null)
 const statusValue = ref('Pending')
 
+const confirmModalRow = ref(null)
+const confirmMechanicId = ref('')
+const confirmSmsMessage = ref('')
+const smsNotice = ref(null)
+
 const stockModalRow = ref(null)
 const stockChange = ref(1)
 const stockReason = ref('')
@@ -79,12 +86,34 @@ function cellSubText(row, col) {
 }
 
 function badgeClass(value) {
-  if (['Active', 'Paid', 'Completed', 'Posted', 'admin'].includes(value)) return 'good'
+  if (['Active', 'Paid', 'Completed', 'Confirmed', 'Posted', 'admin'].includes(value)) return 'good'
   if (['Pending', 'Waiting Approval', 'Partially Paid', 'manager', 'service_advisor'].includes(value))
     return 'warn'
   if (['Quality Check', 'Ready for Pickup', 'cashier', 'mechanic'].includes(value)) return 'blue'
   if (['Inactive', 'Cancelled', 'Void', 'Reversed'].includes(value)) return 'muted'
   return ''
+}
+
+function canConfirmRow(row) {
+  if (!activeTab.value?.supportsConfirmSms) return false
+  if (activeTab.value.canConfirmRoles && !activeTab.value.canConfirmRoles.includes(auth.user?.role)) {
+    return false
+  }
+  return row.status === 'Pending' || (row.status === 'Confirmed' && row.sms_status === 'failed')
+}
+
+function buildDefaultSmsPreview(row) {
+  const fullName = String(row.customer?.full_name || 'Customer').trim()
+  const firstName = fullName.split(/\s+/)[0] || 'Customer'
+  const servicesText = Array.isArray(row.services) && row.services.length
+    ? row.services.map((s) => s.name).join(', ')
+    : 'Auto Service'
+  const when = row.appointment_at
+    ? String(row.appointment_at).replace('T', ' ').slice(0, 16)
+    : 'your schedule'
+  const plate = row.vehicle?.plate_no ? ` (${row.vehicle.plate_no})` : ''
+  const msg = `CarRepair: Hi ${firstName}, your ${servicesText} appt${plate} on ${when} is CONFIRMED. Ref #RO-${row.id}.`
+  return msg.length <= 160 ? msg : `${msg.slice(0, 157)}...`
 }
 
 function isFieldRequired(field) {
@@ -253,6 +282,57 @@ async function saveStatus() {
   }
 }
 
+async function openConfirmModal(row) {
+  confirmModalRow.value = row
+  confirmMechanicId.value = row.mechanic_id || ''
+  confirmSmsMessage.value = buildDefaultSmsPreview(row)
+  formError.value = ''
+  if (!relationOptions['/employees']?.length) {
+    try {
+      const { data } = await api.get('/employees', { params: { per_page: 100 } })
+      relationOptions['/employees'] = data.data || []
+    } catch {
+      relationOptions['/employees'] = []
+    }
+  }
+}
+
+async function saveConfirmAndSms() {
+  if (!confirmModalRow.value) return
+  saving.value = true
+  formError.value = ''
+  try {
+    const { data } = await api.post(`/repair-orders/${confirmModalRow.value.id}/confirm`, {
+      mechanic_id: confirmMechanicId.value ? Number(confirmMechanicId.value) : null,
+      sms_message: confirmSmsMessage.value.trim() || null,
+    })
+    const orderCode = `RO-${String(confirmModalRow.value.id).padStart(4, '0')}`
+    const sms = data.sms || {}
+    if (sms.status === 'sent') {
+      smsNotice.value = {
+        type: 'success',
+        text: `${orderCode} confirmed and Brevo SMS sent to ${sms.recipient || confirmModalRow.value.customer?.phone}.`,
+      }
+    } else if (sms.status === 'logged') {
+      smsNotice.value = {
+        type: 'info',
+        text: `${orderCode} confirmed. SMS logged for ${sms.recipient || confirmModalRow.value.customer?.phone} (SMS_DRIVER=log; set SMS_DRIVER=brevo & BREVO_API_KEY in backend/.env for live SMS).`,
+      }
+    } else {
+      smsNotice.value = {
+        type: 'error',
+        text: `${orderCode} confirmed, but SMS failed: ${sms.error || 'Unknown SMS error'}`,
+      }
+    }
+    confirmModalRow.value = null
+    await fetchRecords(pagination.value.current_page)
+  } catch (err) {
+    formError.value = formatApiError(err, 'Unable to confirm appointment and send SMS.')
+  } finally {
+    saving.value = false
+  }
+}
+
 function openStockModal(row) {
   stockModalRow.value = row
   stockChange.value = 1
@@ -374,6 +454,23 @@ watch(activeTabIndex, () => {
     </button>
   </div>
 
+  <div
+    v-if="smsNotice"
+    class="mb-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+    :class="
+      smsNotice.type === 'success'
+        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+        : smsNotice.type === 'info'
+          ? 'border-sky-200 bg-sky-50 text-sky-900'
+          : 'border-rose-200 bg-rose-50 text-rose-800'
+    "
+  >
+    <span>{{ smsNotice.text }}</span>
+    <button type="button" class="icon-btn" @click="smsNotice = null">
+      <X class="w-4 h-4" />
+    </button>
+  </div>
+
   <article class="panel">
     <div class="toolbar">
       <div>
@@ -418,6 +515,17 @@ watch(activeTabIndex, () => {
 
             <td>
               <div class="row-actions">
+                <button
+                  v-if="canConfirmRow(row)"
+                  type="button"
+                  class="icon-btn"
+                  style="border-color: #16a34a; color: #15803d; background: #f0fdf4;"
+                  @click="openConfirmModal(row)"
+                >
+                  <CheckCircle2 class="w-3.5 h-3.5" />
+                  {{ row.status === 'Confirmed' ? 'Retry SMS' : 'Confirm & SMS' }}
+                </button>
+
                 <button
                   v-if="activeTab.supportsLineItems"
                   type="button"
@@ -627,6 +735,71 @@ watch(activeTabIndex, () => {
       <div class="modal-foot">
         <button type="button" class="outline" @click="statusModalRow = null">Cancel</button>
         <button type="submit" class="primary" :disabled="saving">Update status</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Confirm Appointment & Send SMS Modal -->
+  <div v-if="confirmModalRow" class="modal-backdrop" @click.self="confirmModalRow = null">
+    <form class="modal-card" @submit.prevent="saveConfirmAndSms">
+      <div class="modal-head">
+        <h3>Confirm &amp; Send SMS — RO-{{ String(confirmModalRow.id).padStart(4, '0') }}</h3>
+        <button type="button" class="icon-btn" @click="confirmModalRow = null">
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+      <div class="modal-body">
+        <div v-if="formError" class="alert-banner">{{ formError }}</div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+          <div>
+            <strong>Customer:</strong> {{ confirmModalRow.customer?.full_name || '—' }}
+            <span class="text-slate-500">({{ confirmModalRow.customer?.phone || 'No phone' }})</span>
+          </div>
+          <div>
+            <strong>Vehicle:</strong>
+            {{ confirmModalRow.vehicle ? `${confirmModalRow.vehicle.make} ${confirmModalRow.vehicle.model} · ${confirmModalRow.vehicle.plate_no}` : '—' }}
+          </div>
+          <div>
+            <strong>Availed Services:</strong>
+            {{
+              Array.isArray(confirmModalRow.services) && confirmModalRow.services.length
+                ? confirmModalRow.services.map((s) => s.name).join(', ')
+                : 'No services listed'
+            }}
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="confirm-mechanic">Assign Mechanic (Optional)</label>
+          <select id="confirm-mechanic" v-model="confirmMechanicId">
+            <option value="">Assign later</option>
+            <option v-for="emp in relationOptions['/employees'] || []" :key="emp.id" :value="emp.id">
+              {{ emp.full_name }} ({{ emp.position }})
+            </option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="confirm-sms">SMS Message to {{ confirmModalRow.customer?.phone || 'Customer' }}</label>
+          <textarea
+            id="confirm-sms"
+            v-model="confirmSmsMessage"
+            rows="3"
+            maxlength="320"
+            required
+          />
+          <small class="text-xs text-slate-500">
+            {{ confirmSmsMessage.length }} / 160 chars (1 standard GSM SMS segment)
+          </small>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="outline" @click="confirmModalRow = null">Cancel</button>
+        <button type="submit" class="primary" :disabled="saving || !confirmModalRow.customer?.phone">
+          <Send class="w-4 h-4" />
+          {{ saving ? 'Sending...' : 'Confirm & Send SMS' }}
+        </button>
       </div>
     </form>
   </div>
