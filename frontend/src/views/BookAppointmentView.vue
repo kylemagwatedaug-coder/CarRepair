@@ -358,7 +358,7 @@ onMounted(() => {
         <div class="portal-hero-btns">
           <button type="button" class="portal-gold-btn portal-btn-lg" @click="openBookModal()">
             <Calendar class="w-4 h-4" />
-            Book Now
+            Appointment
             <ArrowRight class="w-4 h-4" />
           </button>
           <button type="button" class="portal-ghost-btn" @click="openExploreModal()">
@@ -384,7 +384,7 @@ onMounted(() => {
             <span class="portal-about-icon"><Wrench class="w-4 h-4" /></span>
           </div>
           <h3>Choose Your Service</h3>
-          <p>Click <b>Book Now</b> and pick from Oil Change, Brake Repair, Engine Repair, Electrical, or Maintenance.</p>
+          <p>Click <b>Appointment</b> and pick from Oil Change, Brake Repair, Engine Repair, Electrical, or Maintenance.</p>
         </div>
         <div class="portal-about-card">
           <div class="portal-about-top">
