@@ -310,12 +310,6 @@ onMounted(() => {
           </span>
         </a>
 
-        <nav class="portal-links">
-          <a href="#top" class="active" @click.prevent="scrollToSection('top')">Home</a>
-          <a href="#why-us" @click.prevent="scrollToSection('why-us')">About Us</a>
-          <a href="#contact" @click.prevent="scrollToSection('contact')">Contact</a>
-        </nav>
-
         <div class="portal-nav-actions">
           <RouterLink to="/login" class="portal-staff-btn" title="Staff Portal Sign In">
             <User class="w-4 h-4" />
