@@ -42,6 +42,41 @@ class SmsService
             ];
         }
 
+        if ($driver === 'textbee') {
+            $apiKey = config('services.textbee.api_key');
+            if (empty($apiKey)) {
+                throw new RuntimeException('TEXTBEE_API_KEY is not configured.');
+            }
+
+            $e164Recipient = str_starts_with($recipient, '+') ? $recipient : '+'.$recipient;
+            $payload = [
+                'recipients' => [$e164Recipient],
+                'message' => $message,
+            ];
+
+            $deviceId = config('services.textbee.device_id');
+            if (! empty($deviceId)) {
+                $payload['deviceId'] = $deviceId;
+            }
+
+            $response = Http::withHeaders([
+                'x-api-key' => $apiKey,
+                'accept' => 'application/json',
+            ])->timeout(15)->post('https://api.textbee.dev/api/v1/gateway/send-sms', $payload);
+
+            if (! $response->successful()) {
+                $detail = $response->json('message') ?? $response->body();
+                throw new RuntimeException("TextBee SMS failed ({$response->status()}): {$detail}");
+            }
+
+            return [
+                'status' => 'sent',
+                'driver' => 'textbee',
+                'recipient' => $e164Recipient,
+                'response' => $response->json(),
+            ];
+        }
+
         Log::info('CarRepair SMS (log driver)', [
             'recipient' => $recipient,
             'message' => $message,

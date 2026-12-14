@@ -476,5 +476,39 @@ class CarRepairApiTest extends TestCase
                 && $request['type'] === 'transactional'
                 && str_contains($request['content'], 'CONFIRMED');
         });
+
+        // Confirm with TextBee Android SMS gateway mocked
+        Http::fake([
+            'https://api.textbee.dev/api/v1/gateway/send-sms' => Http::response([
+                'data' => [
+                    'success' => true,
+                    'message' => 'SMS queued successfully',
+                    'smsBatchId' => 'tb-batch-001',
+                    'recipientCount' => 1,
+                ],
+            ], 200),
+        ]);
+
+        config([
+            'services.sms.driver' => 'textbee',
+            'services.textbee.api_key' => 'test-textbee-key',
+            'services.textbee.device_id' => 'device-123',
+        ]);
+
+        $this->postJson("/api/repair-orders/{$orderId}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'Confirmed')
+            ->assertJsonPath('data.sms_status', 'sent')
+            ->assertJsonPath('sms.driver', 'textbee')
+            ->assertJsonPath('sms.recipient', '+639171234567')
+            ->assertJsonPath('sms.status', 'sent');
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.textbee.dev/api/v1/gateway/send-sms'
+                && $request->hasHeader('x-api-key', 'test-textbee-key')
+                && $request['recipients'] === ['+639171234567']
+                && $request['deviceId'] === 'device-123'
+                && str_contains($request['message'], 'CONFIRMED');
+        });
     }
 }

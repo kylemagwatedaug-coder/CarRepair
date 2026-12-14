@@ -44,4 +44,9 @@ return [
         'sms_sender' => env('BREVO_SMS_SENDER', 'CarRepair'),
     ],
 
+    'textbee' => [
+        'api_key' => env('TEXTBEE_API_KEY'),
+        'device_id' => env('TEXTBEE_DEVICE_ID'),
+    ],
+
 ];

@@ -309,14 +309,15 @@ async function saveConfirmAndSms() {
     const orderCode = `RO-${String(confirmModalRow.value.id).padStart(4, '0')}`
     const sms = data.sms || {}
     if (sms.status === 'sent') {
+      const via = sms.driver ? ` via ${sms.driver.toUpperCase()}` : ''
       smsNotice.value = {
         type: 'success',
-        text: `${orderCode} confirmed and Brevo SMS sent to ${sms.recipient || confirmModalRow.value.customer?.phone}.`,
+        text: `${orderCode} confirmed and SMS sent${via} to ${sms.recipient || confirmModalRow.value.customer?.phone}.`,
       }
     } else if (sms.status === 'logged') {
       smsNotice.value = {
         type: 'info',
-        text: `${orderCode} confirmed. SMS logged for ${sms.recipient || confirmModalRow.value.customer?.phone} (SMS_DRIVER=log; set SMS_DRIVER=brevo & BREVO_API_KEY in backend/.env for live SMS).`,
+        text: `${orderCode} confirmed. SMS logged for ${sms.recipient || confirmModalRow.value.customer?.phone} (SMS_DRIVER=log; configure TextBee or Brevo in backend/.env for live SMS).`,
       }
     } else {
       smsNotice.value = {
