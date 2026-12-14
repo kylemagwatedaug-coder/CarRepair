@@ -325,10 +325,6 @@ onMounted(() => {
         </a>
 
         <div class="portal-nav-actions">
-          <RouterLink to="/login" class="portal-staff-btn" title="Staff Portal Sign In">
-            <User class="w-4 h-4" />
-            <span class="hidden sm:inline">Staff</span>
-          </RouterLink>
           <button type="button" class="portal-gold-btn" @click="myAppointmentsOpen = true">
             <Calendar class="w-4 h-4" />
             My Appointments
@@ -992,26 +988,6 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.portal-staff-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.04);
-  color: #e9edf4;
-  border-radius: 999px;
-  padding: 8px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
-}
-
-.portal-staff-btn:hover {
-  border-color: #e44732;
-  color: #ff705c;
-  background: rgba(228, 71, 50, 0.1);
 }
 
 .portal-gold-btn {
