@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class RepairOrder extends Model
+{
+    public const STATUSES = [
+        'Pending',
+        'Diagnosing',
+        'Waiting Approval',
+        'In Progress',
+        'Quality Check',
+        'Ready for Pickup',
+        'Completed',
+        'Cancelled',
+    ];
+
+    protected $fillable = [
+        'customer_id',
+        'vehicle_id',
+        'mechanic_id',
+        'appointment_at',
+        'opened_at',
+        'closed_at',
+        'status',
+        'diagnosis',
+        'notes',
+        'labor_total',
+        'parts_total',
+    ];
+
+    protected $casts = [
+        'appointment_at' => 'datetime',
+        'opened_at' => 'datetime',
+        'closed_at' => 'datetime',
+        'labor_total' => 'decimal:2',
+        'parts_total' => 'decimal:2',
+    ];
+
+    public function customer()
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function vehicle()
+    {
+        return $this->belongsTo(Vehicle::class);
+    }
+
+    public function mechanic()
+    {
+        return $this->belongsTo(Employee::class, 'mechanic_id');
+    }
+
+    public function services()
+    {
+        return $this->belongsToMany(Service::class, 'repair_order_services')
+            ->withPivot(['hours_billed', 'price'])
+            ->withTimestamps();
+    }
+
+    public function parts()
+    {
+        return $this->belongsToMany(Part::class, 'repair_order_parts')
+            ->withPivot(['quantity', 'unit_price'])
+            ->withTimestamps();
+    }
+
+    public function invoice()
+    {
+        return $this->hasOne(Invoice::class);
+    }
+}

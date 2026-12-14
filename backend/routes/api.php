@@ -1,0 +1,45 @@
+<?php
+
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\EmployeeController;
+use App\Http\Controllers\Api\InvoiceController;
+use App\Http\Controllers\Api\PartController;
+use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\RepairOrderController;
+use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\ServiceController;
+use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\VehicleController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/health', function () {
+    return response()->json(['status' => 'ok']);
+});
+
+Route::post('/login', [AuthController::class, 'login']);
+
+Route::middleware(['auth:sanctum', 'active'])->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/me', [AuthController::class, 'me']);
+
+    Route::apiResource('users', UserController::class);
+    Route::apiResource('employees', EmployeeController::class);
+    Route::apiResource('customers', CustomerController::class);
+    Route::apiResource('vehicles', VehicleController::class);
+    Route::apiResource('services', ServiceController::class);
+    Route::apiResource('repair-orders', RepairOrderController::class);
+    Route::patch('/repair-orders/{repairOrder}/status', [RepairOrderController::class, 'updateStatus']);
+    Route::apiResource('parts', PartController::class);
+    Route::post('/parts/{part}/stock-adjustment', [PartController::class, 'adjustStock']);
+    Route::apiResource('suppliers', SupplierController::class);
+    Route::apiResource('invoices', InvoiceController::class);
+    Route::apiResource('payments', PaymentController::class);
+    Route::post('/payments/{payment}/reverse', [PaymentController::class, 'reverse']);
+
+    Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
+    Route::get('/reports/sales', [ReportController::class, 'sales']);
+    Route::get('/reports/repairs', [ReportController::class, 'repairs']);
+    Route::get('/reports/inventory', [ReportController::class, 'inventory']);
+});

@@ -1,0 +1,218 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\Customer;
+use App\Models\Employee;
+use App\Models\Invoice;
+use App\Models\Part;
+use App\Models\Payment;
+use App\Models\RepairOrder;
+use App\Models\Service;
+use App\Models\Supplier;
+use App\Models\User;
+use App\Models\Vehicle;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
+
+class CarRepairDemoSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $adminUser = User::firstOrCreate(
+            ['email' => 'admin@carrepair.local'],
+            [
+                'name' => 'Admin User',
+                'password' => Hash::make('password'),
+                'role' => 'admin',
+                'is_active' => true,
+            ]
+        );
+
+        $mechanicUser = User::firstOrCreate(
+            ['email' => 'ramon@carrepair.local'],
+            [
+                'name' => 'Ramon Dela Cruz',
+                'password' => Hash::make('password'),
+                'role' => 'mechanic',
+                'is_active' => true,
+            ]
+        );
+
+        Employee::firstOrCreate(
+            ['email' => 'admin@carrepair.local'],
+            [
+                'user_id' => $adminUser->id,
+                'full_name' => 'Admin User',
+                'phone' => '09170000001',
+                'position' => 'Administrator',
+                'hire_date' => '2025-01-10',
+                'status' => 'Active',
+            ]
+        );
+
+        $mechanic = Employee::firstOrCreate(
+            ['email' => 'ramon@carrepair.local'],
+            [
+                'user_id' => $mechanicUser->id,
+                'full_name' => 'Ramon Dela Cruz',
+                'phone' => '09170000002',
+                'position' => 'Senior Mechanic',
+                'hire_date' => '2025-03-01',
+                'status' => 'Active',
+            ]
+        );
+
+        $customer1 = Customer::firstOrCreate(
+            ['email' => 'miguel.santos@example.test'],
+            [
+                'full_name' => 'Miguel Santos',
+                'phone' => '09171234567',
+                'address' => 'Quezon City, Metro Manila',
+            ]
+        );
+
+        $customer2 = Customer::firstOrCreate(
+            ['email' => 'angela.reyes@example.test'],
+            [
+                'full_name' => 'Angela Reyes',
+                'phone' => '09282345678',
+                'address' => 'Makati City, Metro Manila',
+            ]
+        );
+
+        $vehicle1 = Vehicle::firstOrCreate(
+            ['plate_no' => 'ABC-1234'],
+            [
+                'customer_id' => $customer1->id,
+                'make' => 'Toyota',
+                'model' => 'Vios',
+                'year' => 2020,
+                'mileage' => 45000,
+            ]
+        );
+
+        $vehicle2 = Vehicle::firstOrCreate(
+            ['plate_no' => 'DEF-5678'],
+            [
+                'customer_id' => $customer2->id,
+                'make' => 'Honda',
+                'model' => 'City',
+                'year' => 2019,
+                'mileage' => 52000,
+            ]
+        );
+
+        $oilService = Service::firstOrCreate(
+            ['name' => 'Change Oil & Filter'],
+            [
+                'labor_hours' => 1.00,
+                'base_price' => 500.00,
+                'description' => 'Engine oil drain, refill, and filter replacement',
+                'is_active' => true,
+            ]
+        );
+
+        $brakeService = Service::firstOrCreate(
+            ['name' => 'Brake System Inspection & Pad Replacement'],
+            [
+                'labor_hours' => 2.00,
+                'base_price' => 1200.00,
+                'description' => 'Front and rear brake pad replacement and rotor check',
+                'is_active' => true,
+            ]
+        );
+
+        $supplier = Supplier::firstOrCreate(
+            ['name' => 'Sample Auto Parts Supplier'],
+            [
+                'contact_no' => '09000000001',
+                'email' => 'supply@example.test',
+                'address' => 'Banawe St, Quezon City',
+            ]
+        );
+
+        $oilPart = Part::firstOrCreate(
+            ['sku' => 'OIL-5W30'],
+            [
+                'supplier_id' => $supplier->id,
+                'name' => 'Engine Oil 5W-30',
+                'stock_qty' => 4,
+                'reorder_level' => 10,
+                'unit_cost' => 350.00,
+                'unit_price' => 450.00,
+            ]
+        );
+
+        $brakePad = Part::firstOrCreate(
+            ['sku' => 'BRK-SD02'],
+            [
+                'supplier_id' => $supplier->id,
+                'name' => 'Brake Pad Set',
+                'stock_qty' => 2,
+                'reorder_level' => 6,
+                'unit_cost' => 1200.00,
+                'unit_price' => 1750.00,
+            ]
+        );
+
+        $order1 = RepairOrder::firstOrCreate(
+            ['customer_id' => $customer1->id, 'vehicle_id' => $vehicle1->id, 'status' => 'In Progress'],
+            [
+                'mechanic_id' => $mechanic->id,
+                'opened_at' => now()->subDays(1),
+                'diagnosis' => 'Worn front brake pads',
+                'notes' => 'Customer requested OEM-grade brake pads',
+                'labor_total' => 1200.00,
+                'parts_total' => 1750.00,
+            ]
+        );
+
+        if ($order1->services()->count() === 0) {
+            $order1->services()->attach($brakeService->id, ['hours_billed' => 2.00, 'price' => 1200.00]);
+        }
+        if ($order1->parts()->count() === 0) {
+            $order1->parts()->attach($brakePad->id, ['quantity' => 1, 'unit_price' => 1750.00]);
+        }
+
+        $order2 = RepairOrder::firstOrCreate(
+            ['customer_id' => $customer2->id, 'vehicle_id' => $vehicle2->id, 'status' => 'Completed'],
+            [
+                'mechanic_id' => $mechanic->id,
+                'opened_at' => now()->subDays(3),
+                'closed_at' => now()->subDays(2),
+                'diagnosis' => 'Scheduled 50,000 km preventive maintenance',
+                'labor_total' => 500.00,
+                'parts_total' => 450.00,
+            ]
+        );
+
+        if ($order2->services()->count() === 0) {
+            $order2->services()->attach($oilService->id, ['hours_billed' => 1.00, 'price' => 500.00]);
+        }
+        if ($order2->parts()->count() === 0) {
+            $order2->parts()->attach($oilPart->id, ['quantity' => 1, 'unit_price' => 450.00]);
+        }
+
+        $invoice = Invoice::firstOrCreate(
+            ['repair_order_id' => $order2->id],
+            [
+                'issued_at' => now()->subDays(2)->toDateString(),
+                'subtotal' => 950.00,
+                'tax' => 114.00,
+                'total' => 1064.00,
+                'status' => 'Paid',
+            ]
+        );
+
+        if ($invoice->payments()->count() === 0) {
+            Payment::create([
+                'invoice_id' => $invoice->id,
+                'paid_at' => now()->subDays(2)->toDateString(),
+                'amount' => 1064.00,
+                'method' => 'Cash',
+                'reference_no' => 'OR-SAMPLE-001',
+            ]);
+        }
+    }
+}

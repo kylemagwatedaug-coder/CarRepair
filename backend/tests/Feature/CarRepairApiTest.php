@@ -1,0 +1,315 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Customer;
+use App\Models\Employee;
+use App\Models\Invoice;
+use App\Models\Part;
+use App\Models\RepairOrder;
+use App\Models\Service;
+use App\Models\Supplier;
+use App\Models\User;
+use App\Models\Vehicle;
+use Database\Seeders\CarRepairDemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class CarRepairApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_login_me_and_logout_flow(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'admin@example.test',
+            'password' => Hash::make('secret123'),
+        ]);
+
+        $loginResponse = $this->postJson('/api/login', [
+            'email' => 'admin@example.test',
+            'password' => 'secret123',
+        ]);
+
+        $loginResponse->assertOk()
+            ->assertJsonStructure(['token', 'user' => ['id', 'email', 'role']]);
+
+        $token = $loginResponse->json('token');
+
+        $this->withToken($token)
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.email', 'admin@example.test');
+
+        $this->withToken($token)
+            ->postJson('/api/logout')
+            ->assertOk();
+    }
+
+    public function test_inactive_user_cannot_login_or_access_api(): void
+    {
+        $inactive = User::factory()->inactive()->create([
+            'email' => 'disabled@example.test',
+            'password' => Hash::make('secret123'),
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => 'disabled@example.test',
+            'password' => 'secret123',
+        ])->assertStatus(403);
+
+        Sanctum::actingAs($inactive);
+
+        $this->getJson('/api/me')->assertStatus(403);
+    }
+
+    public function test_role_policies_restrict_non_manager_actions(): void
+    {
+        $mechanic = User::factory()->withRole('mechanic')->create();
+        Sanctum::actingAs($mechanic);
+
+        $this->postJson('/api/employees', [
+            'full_name' => 'Blocked Employee',
+            'email' => 'blocked@example.test',
+            'position' => 'Mechanic',
+            'status' => 'Active',
+        ])->assertStatus(403);
+
+        $part = Part::create([
+            'sku' => 'TEST-PART-1',
+            'name' => 'Spark Plug',
+            'stock_qty' => 10,
+            'reorder_level' => 2,
+            'unit_cost' => 100,
+            'unit_price' => 150,
+        ]);
+
+        $this->deleteJson("/api/parts/{$part->id}")->assertStatus(403);
+    }
+
+    public function test_repair_order_validates_vehicle_owner_and_syncs_stock_and_totals(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $customerA = Customer::create(['full_name' => 'Customer A']);
+        $customerB = Customer::create(['full_name' => 'Customer B']);
+        $vehicleB = Vehicle::create([
+            'customer_id' => $customerB->id,
+            'plate_no' => 'XYZ-999',
+            'make' => 'Honda',
+            'model' => 'Civic',
+        ]);
+        $mechanic = Employee::create([
+            'full_name' => 'Tech One',
+            'email' => 'tech@example.test',
+            'position' => 'Mechanic',
+            'status' => 'Active',
+        ]);
+        $service = Service::create([
+            'name' => 'Tune Up',
+            'labor_hours' => 1.5,
+            'base_price' => 800,
+        ]);
+        $part = Part::create([
+            'sku' => 'SPK-001',
+            'name' => 'Spark Plug Set',
+            'stock_qty' => 10,
+            'reorder_level' => 3,
+            'unit_cost' => 200,
+            'unit_price' => 350,
+        ]);
+
+        $this->postJson('/api/repair-orders', [
+            'customer_id' => $customerA->id,
+            'vehicle_id' => $vehicleB->id,
+            'status' => 'Pending',
+        ])->assertStatus(422);
+
+        $createRes = $this->postJson('/api/repair-orders', [
+            'customer_id' => $customerB->id,
+            'vehicle_id' => $vehicleB->id,
+            'mechanic_id' => $mechanic->id,
+            'status' => 'In Progress',
+            'services' => [['service_id' => $service->id]],
+            'parts' => [['part_id' => $part->id, 'quantity' => 2]],
+        ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.labor_total', '800.00')
+            ->assertJsonPath('data.parts_total', '700.00');
+
+        $this->assertSame(8, $part->fresh()->stock_qty);
+
+        $orderId = $createRes->json('data.id');
+
+        $this->patchJson("/api/repair-orders/{$orderId}/status", [
+            'status' => 'Completed',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'Completed');
+
+        $this->assertNotNull(RepairOrder::find($orderId)?->closed_at);
+    }
+
+    public function test_stock_adjustment_and_invoice_payment_transactions(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $supplier = Supplier::create(['name' => 'AutoParts Co']);
+        $part = Part::create([
+            'supplier_id' => $supplier->id,
+            'sku' => 'FLT-01',
+            'name' => 'Oil Filter',
+            'stock_qty' => 3,
+            'reorder_level' => 5,
+            'unit_cost' => 120,
+            'unit_price' => 250,
+        ]);
+
+        $this->postJson("/api/parts/{$part->id}/stock-adjustment", [
+            'change' => -5,
+            'reason' => 'Invalid deduction',
+        ])->assertStatus(422);
+
+        $this->postJson("/api/parts/{$part->id}/stock-adjustment", [
+            'change' => 5,
+            'reason' => 'Restocked',
+        ])->assertOk()
+            ->assertJsonPath('data.stock_qty', 8);
+
+        $customer = Customer::create(['full_name' => 'Invoice Customer']);
+        $vehicle = Vehicle::create([
+            'customer_id' => $customer->id,
+            'plate_no' => 'INV-101',
+            'make' => 'Toyota',
+            'model' => 'Wigo',
+        ]);
+        $order = RepairOrder::create([
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'status' => 'Completed',
+            'labor_total' => 500,
+            'parts_total' => 500,
+        ]);
+
+        $invoiceRes = $this->postJson('/api/invoices', [
+            'repair_order_id' => $order->id,
+            'issued_at' => '2026-12-13',
+            'tax' => 120,
+            'status' => 'Unpaid',
+        ]);
+
+        $invoiceRes->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '1000.00')
+            ->assertJsonPath('data.total', '1120.00');
+
+        $invoiceId = $invoiceRes->json('data.id');
+
+        $this->postJson('/api/payments', [
+            'invoice_id' => $invoiceId,
+            'paid_at' => '2026-12-13',
+            'amount' => 500,
+            'method' => 'Cash',
+        ])->assertStatus(201);
+
+        $this->assertSame('Partially Paid', Invoice::find($invoiceId)?->status);
+
+        $this->postJson('/api/payments', [
+            'invoice_id' => $invoiceId,
+            'paid_at' => '2026-12-13',
+            'amount' => 700,
+            'method' => 'GCash',
+        ])->assertStatus(422);
+
+        $paymentRes = $this->postJson('/api/payments', [
+            'invoice_id' => $invoiceId,
+            'paid_at' => '2026-12-13',
+            'amount' => 620,
+            'method' => 'GCash',
+            'reference_no' => 'GC-12345',
+        ]);
+        $paymentRes->assertStatus(201);
+
+        $this->assertSame('Paid', Invoice::find($invoiceId)?->status);
+
+        $paymentId = $paymentRes->json('data.id');
+        $this->putJson("/api/payments/{$paymentId}", ['amount' => 1])->assertStatus(409);
+        $this->deleteJson("/api/payments/{$paymentId}")->assertStatus(409);
+        $this->deleteJson("/api/invoices/{$invoiceId}")->assertStatus(409);
+
+        // Audited reversal reverts invoice status and allows replacement payment
+        $this->postJson("/api/payments/{$paymentId}/reverse", [
+            'reason' => 'Duplicate GCash entry',
+        ])->assertOk()
+            ->assertJsonPath('data.reversal.reason', 'Duplicate GCash entry');
+
+        $this->assertSame('Partially Paid', Invoice::find($invoiceId)?->status);
+
+        $this->postJson("/api/payments/{$paymentId}/reverse", [
+            'reason' => 'Double reverse blocked',
+        ])->assertStatus(409);
+
+        $this->postJson('/api/payments', [
+            'invoice_id' => $invoiceId,
+            'paid_at' => '2026-12-13',
+            'amount' => 620,
+            'method' => 'Cash',
+        ])->assertStatus(201);
+
+        $this->assertSame('Paid', Invoice::find($invoiceId)?->status);
+    }
+
+    public function test_user_management_and_expanded_role_policies(): void
+    {
+        $admin = User::factory()->create();
+        Sanctum::actingAs($admin);
+
+        $createUser = $this->postJson('/api/users', [
+            'name' => 'Cashier User',
+            'email' => 'cashier@example.test',
+            'password' => 'secret1234',
+            'role' => 'cashier',
+            'is_active' => true,
+        ]);
+
+        $createUser->assertStatus(201)
+            ->assertJsonPath('data.role', 'cashier');
+
+        $cashierId = $createUser->json('data.id');
+
+        $this->postJson('/api/login', [
+            'email' => 'cashier@example.test',
+            'password' => 'secret1234',
+        ])->assertOk();
+
+        // Admin cannot delete own account
+        $this->deleteJson("/api/users/{$admin->id}")->assertStatus(403);
+
+        // Cashier cannot manage users or delete customers
+        $cashier = User::findOrFail($cashierId);
+        Sanctum::actingAs($cashier);
+
+        $this->getJson('/api/users')->assertStatus(403);
+        $this->postJson('/api/customers', ['full_name' => 'Blocked'])->assertStatus(403);
+
+        Sanctum::actingAs($admin);
+        $this->deleteJson("/api/users/{$cashierId}")->assertOk();
+    }
+
+    public function test_demo_seeder_and_reports_endpoints(): void
+    {
+        $this->seed(CarRepairDemoSeeder::class);
+
+        $admin = User::where('email', 'admin@carrepair.local')->firstOrFail();
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/reports/dashboard')
+            ->assertOk()
+            ->assertJsonStructure(['customers', 'open_repairs', 'completed_repairs', 'sales_total', 'low_stock']);
+
+        $this->getJson('/api/reports/sales')->assertOk()->assertJsonStructure(['payments', 'invoices', 'records']);
+        $this->getJson('/api/reports/repairs')->assertOk();
+        $this->getJson('/api/reports/inventory')->assertOk()->assertJsonStructure(['low_stock', 'total_parts']);
+    }
+}

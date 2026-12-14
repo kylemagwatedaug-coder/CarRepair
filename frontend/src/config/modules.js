@@ -1,0 +1,443 @@
+export function formatCurrency(value) {
+  return new Intl.NumberFormat('en-PH', {
+    style: 'currency',
+    currency: 'PHP',
+    maximumFractionDigits: 2,
+  }).format(Number(value || 0))
+}
+
+export function formatDate(value) {
+  if (!value) return '—'
+  return String(value).slice(0, 10)
+}
+
+export const REPAIR_STATUSES = [
+  'Pending',
+  'Diagnosing',
+  'Waiting Approval',
+  'In Progress',
+  'Quality Check',
+  'Ready for Pickup',
+  'Completed',
+  'Cancelled',
+]
+
+export const INVOICE_STATUSES = ['Unpaid', 'Partially Paid', 'Paid', 'Void']
+export const PAYMENT_METHODS = ['Cash', 'GCash', 'Card', 'Bank Transfer']
+export const USER_ROLES = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'manager', label: 'Manager' },
+  { value: 'service_advisor', label: 'Service Advisor' },
+  { value: 'cashier', label: 'Cashier' },
+  { value: 'mechanic', label: 'Mechanic' },
+  { value: 'staff', label: 'Staff' },
+]
+
+export const moduleDefinitions = {
+  employees: {
+    desc: 'Manage staff profiles, positions, workshop user accounts, and role permissions.',
+    tabs: [
+      {
+        key: 'employees',
+        label: 'Employees',
+        endpoint: '/employees',
+        createLabel: 'Add employee',
+        columns: [
+          { key: 'full_name', label: 'Employee', subKey: 'email' },
+          { key: 'position', label: 'Position' },
+          { key: 'phone', label: 'Phone' },
+          { key: 'hire_date', label: 'Hire Date', format: formatDate },
+          { key: 'status', label: 'Status', badge: true },
+        ],
+        fields: [
+          { name: 'full_name', label: 'Full Name', type: 'text', required: true },
+          { name: 'email', label: 'Email', type: 'email', required: true },
+          { name: 'phone', label: 'Phone', type: 'text' },
+          { name: 'position', label: 'Position', type: 'text', required: true },
+          { name: 'hire_date', label: 'Hire Date', type: 'date' },
+          {
+            name: 'status',
+            label: 'Status',
+            type: 'select',
+            required: true,
+            default: 'Active',
+            options: [
+              { value: 'Active', label: 'Active' },
+              { value: 'Inactive', label: 'Inactive' },
+            ],
+          },
+        ],
+      },
+      {
+        key: 'users',
+        label: 'User Accounts',
+        endpoint: '/users',
+        createLabel: 'Create user account',
+        allowedRoles: ['admin', 'manager'],
+        columns: [
+          { key: 'name', label: 'Account Name', subKey: 'email' },
+          { key: 'role', label: 'Role', badge: true },
+          { key: 'employee.full_name', label: 'Linked Employee' },
+          {
+            key: 'is_active',
+            label: 'Account State',
+            render: (row) => (row.is_active ? 'Active' : 'Inactive'),
+            badge: true,
+          },
+        ],
+        fields: [
+          { name: 'name', label: 'Display Name', type: 'text', required: true },
+          { name: 'email', label: 'Login Email', type: 'email', required: true },
+          {
+            name: 'password',
+            label: 'Password (min 8 chars; leave blank on edit to keep current)',
+            type: 'password',
+            requiredOnCreate: true,
+          },
+          {
+            name: 'role',
+            label: 'Role',
+            type: 'select',
+            required: true,
+            default: 'service_advisor',
+            options: USER_ROLES,
+          },
+          {
+            name: 'employee_id',
+            label: 'Link to Employee (optional)',
+            type: 'select',
+            optionEndpoint: '/employees',
+            optionLabel: (item) => `${item.full_name} (${item.position})`,
+          },
+          { name: 'is_active', label: 'Active account', type: 'checkbox', default: true },
+        ],
+      },
+    ],
+  },
+  customers: {
+    desc: 'Maintain customer profiles and registered vehicles.',
+    tabs: [
+      {
+        key: 'customers',
+        label: 'Customers',
+        endpoint: '/customers',
+        createLabel: 'Add customer',
+        columns: [
+          { key: 'full_name', label: 'Customer', subKey: 'email' },
+          { key: 'phone', label: 'Phone' },
+          { key: 'address', label: 'Address' },
+          { key: 'vehicles_count', label: 'Vehicles' },
+        ],
+        fields: [
+          { name: 'full_name', label: 'Full Name', type: 'text', required: true },
+          { name: 'phone', label: 'Phone', type: 'text' },
+          { name: 'email', label: 'Email', type: 'email' },
+          { name: 'address', label: 'Address', type: 'textarea' },
+        ],
+      },
+      {
+        key: 'vehicles',
+        label: 'Vehicles',
+        endpoint: '/vehicles',
+        createLabel: 'Add vehicle',
+        columns: [
+          { key: 'plate_no', label: 'Plate Number', subKey: 'vin' },
+          {
+            key: 'make',
+            label: 'Vehicle',
+            render: (row) => `${row.make} ${row.model} ${row.year || ''}`.trim(),
+          },
+          { key: 'customer.full_name', label: 'Owner' },
+          { key: 'mileage', label: 'Mileage (km)' },
+        ],
+        fields: [
+          {
+            name: 'customer_id',
+            label: 'Owner',
+            type: 'select',
+            required: true,
+            optionEndpoint: '/customers',
+            optionLabel: (item) => item.full_name,
+          },
+          { name: 'plate_no', label: 'Plate Number', type: 'text', required: true },
+          { name: 'vin', label: 'VIN', type: 'text' },
+          { name: 'make', label: 'Make', type: 'text', required: true },
+          { name: 'model', label: 'Model', type: 'text', required: true },
+          { name: 'year', label: 'Year', type: 'number' },
+          { name: 'mileage', label: 'Mileage', type: 'number', default: 0 },
+        ],
+      },
+    ],
+  },
+  repairs: {
+    desc: 'Manage appointments, diagnostics, mechanic assignments, line items, and service catalog.',
+    tabs: [
+      {
+        key: 'repair-orders',
+        label: 'Repair Orders',
+        endpoint: '/repair-orders',
+        createLabel: 'New repair order',
+        supportsStatusUpdate: true,
+        supportsLineItems: true,
+        columns: [
+          {
+            key: 'id',
+            label: 'Order',
+            render: (row) => `RO-${String(row.id).padStart(4, '0')}`,
+            subRender: (row) => row.customer?.full_name || '—',
+          },
+          {
+            key: 'vehicle',
+            label: 'Vehicle',
+            render: (row) =>
+              row.vehicle ? `${row.vehicle.make} ${row.vehicle.model}` : '—',
+            subRender: (row) => row.vehicle?.plate_no || '',
+          },
+          { key: 'mechanic.full_name', label: 'Mechanic' },
+          {
+            key: 'labor_total',
+            label: 'Totals',
+            render: (row) =>
+              formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
+          },
+          { key: 'status', label: 'Status', badge: true },
+        ],
+        fields: [
+          {
+            name: 'customer_id',
+            label: 'Customer',
+            type: 'select',
+            required: true,
+            optionEndpoint: '/customers',
+            optionLabel: (item) => item.full_name,
+          },
+          {
+            name: 'vehicle_id',
+            label: 'Vehicle',
+            type: 'select',
+            required: true,
+            optionEndpoint: '/vehicles',
+            dependsOn: 'customer_id',
+            optionLabel: (item) =>
+              `${item.plate_no} — ${item.make} ${item.model} (${item.customer?.full_name || ''})`,
+          },
+          {
+            name: 'mechanic_id',
+            label: 'Assigned Mechanic',
+            type: 'select',
+            optionEndpoint: '/employees',
+            optionLabel: (item) => `${item.full_name} (${item.position})`,
+          },
+          {
+            name: 'status',
+            label: 'Status',
+            type: 'select',
+            required: true,
+            createOnly: true,
+            default: 'Pending',
+            options: REPAIR_STATUSES.map((s) => ({ value: s, label: s })),
+          },
+          { name: 'diagnosis', label: 'Diagnosis', type: 'textarea' },
+          { name: 'notes', label: 'Notes', type: 'textarea' },
+          { name: 'labor_total', label: 'Labor Total', type: 'number', default: 0, step: '0.01' },
+          { name: 'parts_total', label: 'Parts Total', type: 'number', default: 0, step: '0.01' },
+        ],
+      },
+      {
+        key: 'services',
+        label: 'Service Catalog',
+        endpoint: '/services',
+        createLabel: 'Add service',
+        columns: [
+          { key: 'name', label: 'Service Name', subKey: 'description' },
+          { key: 'labor_hours', label: 'Labor Hours' },
+          { key: 'base_price', label: 'Base Price', format: formatCurrency },
+          {
+            key: 'is_active',
+            label: 'State',
+            render: (row) => (row.is_active ? 'Active' : 'Inactive'),
+            badge: true,
+          },
+        ],
+        fields: [
+          { name: 'name', label: 'Service Name', type: 'text', required: true },
+          { name: 'labor_hours', label: 'Labor Hours', type: 'number', required: true, step: '0.25', default: 1 },
+          { name: 'base_price', label: 'Base Price', type: 'number', required: true, step: '0.01', default: 0 },
+          { name: 'description', label: 'Description', type: 'textarea' },
+          { name: 'is_active', label: 'Active in catalog', type: 'checkbox', default: true },
+        ],
+      },
+    ],
+  },
+  inventory: {
+    desc: 'Monitor spare parts, stock levels, reorder thresholds, and suppliers.',
+    tabs: [
+      {
+        key: 'parts',
+        label: 'Spare Parts',
+        endpoint: '/parts',
+        createLabel: 'Add spare part',
+        supportsStockAdjust: true,
+        columns: [
+          { key: 'name', label: 'Part', subKey: 'sku' },
+          { key: 'supplier.name', label: 'Supplier' },
+          { key: 'stock_qty', label: 'Stock' },
+          { key: 'reorder_level', label: 'Reorder At' },
+          { key: 'unit_price', label: 'Unit Price', format: formatCurrency },
+        ],
+        fields: [
+          {
+            name: 'supplier_id',
+            label: 'Supplier',
+            type: 'select',
+            optionEndpoint: '/suppliers',
+            optionLabel: (item) => item.name,
+          },
+          { name: 'sku', label: 'SKU', type: 'text', required: true },
+          { name: 'name', label: 'Part Name', type: 'text', required: true },
+          { name: 'stock_qty', label: 'Initial Stock Qty', type: 'number', required: true, createOnly: true, default: 0 },
+          { name: 'reorder_level', label: 'Reorder Level', type: 'number', required: true, default: 5 },
+          { name: 'unit_cost', label: 'Unit Cost', type: 'number', required: true, step: '0.01', default: 0 },
+          { name: 'unit_price', label: 'Unit Price', type: 'number', required: true, step: '0.01', default: 0 },
+        ],
+      },
+      {
+        key: 'suppliers',
+        label: 'Suppliers',
+        endpoint: '/suppliers',
+        createLabel: 'Add supplier',
+        columns: [
+          { key: 'name', label: 'Supplier', subKey: 'email' },
+          { key: 'contact_no', label: 'Contact Number' },
+          { key: 'address', label: 'Address' },
+          { key: 'parts_count', label: 'Parts Linked' },
+        ],
+        fields: [
+          { name: 'name', label: 'Supplier Name', type: 'text', required: true },
+          { name: 'contact_no', label: 'Contact Number', type: 'text' },
+          { name: 'email', label: 'Email', type: 'email' },
+          { name: 'address', label: 'Address', type: 'textarea' },
+        ],
+      },
+    ],
+  },
+  sales: {
+    desc: 'Generate invoices, print receipts, record immutable payments, and execute audited reversals.',
+    tabs: [
+      {
+        key: 'invoices',
+        label: 'Invoices',
+        endpoint: '/invoices',
+        createLabel: 'Create invoice',
+        supportsReceipt: true,
+        columns: [
+          {
+            key: 'id',
+            label: 'Invoice',
+            render: (row) => `INV-${String(row.id).padStart(4, '0')}`,
+            subRender: (row) => row.repair_order?.customer?.full_name || '—',
+          },
+          { key: 'issued_at', label: 'Issued Date', format: formatDate },
+          { key: 'subtotal', label: 'Subtotal', format: formatCurrency },
+          { key: 'tax', label: 'Tax', format: formatCurrency },
+          { key: 'total', label: 'Total', format: formatCurrency },
+          { key: 'status', label: 'Status', badge: true },
+        ],
+        fields: [
+          {
+            name: 'repair_order_id',
+            label: 'Repair Order',
+            type: 'select',
+            required: true,
+            createOnly: true,
+            optionEndpoint: '/repair-orders',
+            optionLabel: (item) =>
+              `RO-${String(item.id).padStart(4, '0')} · ${item.customer?.full_name || ''} (${item.status})`,
+          },
+          {
+            name: 'issued_at',
+            label: 'Issued Date',
+            type: 'date',
+            required: true,
+            createOnly: true,
+            default: new Date().toISOString().slice(0, 10),
+          },
+          {
+            name: 'subtotal',
+            label: 'Subtotal (leave blank to sum labor + parts)',
+            type: 'number',
+            step: '0.01',
+            createOnly: true,
+          },
+          { name: 'tax', label: 'Tax', type: 'number', required: true, step: '0.01', default: 0, createOnly: true },
+          {
+            name: 'status',
+            label: 'Status',
+            type: 'select',
+            required: true,
+            default: 'Unpaid',
+            options: INVOICE_STATUSES.map((s) => ({ value: s, label: s })),
+          },
+        ],
+      },
+      {
+        key: 'payments',
+        label: 'Payments',
+        endpoint: '/payments',
+        createLabel: 'Record payment',
+        immutableRecords: true,
+        supportsReversal: true,
+        columns: [
+          {
+            key: 'id',
+            label: 'Payment',
+            render: (row) => `PAY-${String(row.id).padStart(4, '0')}`,
+            subRender: (row) => row.invoice?.repair_order?.customer?.full_name || '—',
+          },
+          {
+            key: 'invoice_id',
+            label: 'Invoice',
+            render: (row) => `INV-${String(row.invoice_id).padStart(4, '0')}`,
+          },
+          { key: 'paid_at', label: 'Paid Date', format: formatDate },
+          { key: 'method', label: 'Method', subKey: 'reference_no' },
+          { key: 'amount', label: 'Amount', format: formatCurrency },
+          {
+            key: 'reversal',
+            label: 'Audit State',
+            render: (row) => (row.reversal ? 'Reversed' : 'Posted'),
+            badge: true,
+          },
+        ],
+        fields: [
+          {
+            name: 'invoice_id',
+            label: 'Invoice',
+            type: 'select',
+            required: true,
+            optionEndpoint: '/invoices',
+            optionLabel: (item) =>
+              `INV-${String(item.id).padStart(4, '0')} · ${item.repair_order?.customer?.full_name || ''} (Total ${formatCurrency(item.total)} · ${item.status})`,
+          },
+          {
+            name: 'paid_at',
+            label: 'Payment Date',
+            type: 'date',
+            required: true,
+            default: new Date().toISOString().slice(0, 10),
+          },
+          { name: 'amount', label: 'Amount', type: 'number', required: true, step: '0.01' },
+          {
+            name: 'method',
+            label: 'Method',
+            type: 'select',
+            required: true,
+            default: 'Cash',
+            options: PAYMENT_METHODS.map((m) => ({ value: m, label: m })),
+          },
+          { name: 'reference_no', label: 'Reference Number', type: 'text' },
+        ],
+      },
+    ],
+  },
+}
