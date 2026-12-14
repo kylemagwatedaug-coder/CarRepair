@@ -336,13 +336,23 @@ class CarRepairApiTest extends TestCase
             ->assertJsonPath('data.status', 'Pending')
             ->assertJsonPath('data.service', 'Engine Repair');
 
-        // Second customer can book the second bay in the same slot
+        // Second customer can book multiple services in the second bay
+        $oilService = Service::create([
+            'name' => 'Oil Change',
+            'labor_hours' => 1.0,
+            'base_price' => 500,
+            'is_active' => true,
+        ]);
+
         $this->postJson('/api/public/appointments', array_merge($payload, [
+            'service_id' => null,
+            'service_ids' => [$service->id, $oilService->id],
             'full_name' => 'Maria Santos',
             'phone' => '09180001111',
             'email' => 'maria@example.test',
             'plate_no' => 'DEF-7777',
-        ]))->assertStatus(201);
+        ]))->assertStatus(201)
+            ->assertJsonPath('data.labor_total', '3000.00');
 
         // Third booking in same slot is rejected (capacity 2)
         $this->postJson('/api/public/appointments', array_merge($payload, [

@@ -78,7 +78,7 @@ const vehicleMakes = [
 ]
 
 const form = reactive({
-  service_id: null,
+  service_ids: [],
   full_name: '',
   phone: '',
   email: '',
@@ -90,8 +90,12 @@ const form = reactive({
   notes: '',
 })
 
-const selectedService = computed(() =>
-  services.value.find((s) => s.id === form.service_id) || null
+const selectedServices = computed(() =>
+  services.value.filter((s) => form.service_ids.includes(s.id))
+)
+
+const totalEstimate = computed(() =>
+  selectedServices.value.reduce((sum, s) => sum + Number(s.base_price || 0), 0)
 )
 
 function serviceSlug(name = '') {
@@ -166,7 +170,7 @@ function openBookModal(preselectedServiceId = null) {
   submitError.value = ''
   fieldErrors.value = {}
   if (preselectedServiceId) {
-    form.service_id = preselectedServiceId
+    form.service_ids = [preselectedServiceId]
     modalStep.value = 2
     loadSlots()
   } else {
@@ -193,11 +197,23 @@ function bookFromExplore(svc) {
 }
 
 function chooseService(svc) {
-  form.service_id = svc.id
+  if (!form.service_ids.includes(svc.id)) {
+    form.service_ids = [svc.id]
+  }
   submitError.value = ''
   fieldErrors.value = {}
   modalStep.value = 2
   loadSlots()
+}
+
+function toggleServiceInForm(svc) {
+  if (form.service_ids.includes(svc.id)) {
+    if (form.service_ids.length > 1) {
+      form.service_ids = form.service_ids.filter((id) => id !== svc.id)
+    }
+  } else {
+    form.service_ids = [...form.service_ids, svc.id]
+  }
 }
 
 async function loadServices() {
@@ -637,17 +653,37 @@ onMounted(() => {
           <form v-else-if="modalStep === 2" class="portal-form" @submit.prevent="submitAppointment">
             <div v-if="submitError" class="alert-banner">{{ submitError }}</div>
 
-            <div class="portal-selected-bar">
-              <div>
-                <small class="text-slate-500 block text-[10px] font-bold">SELECTED SERVICE</small>
-                <b>{{ selectedService?.name }}</b>
-                <span class="font-bold ml-2" style="color: #e44732">
-                  {{ formatCurrency(selectedService?.base_price) }} · {{ selectedService?.labor_hours }} hrs
+            <!-- Interactive Services Selector right inside Step 2 -->
+            <div class="portal-subcard">
+              <div class="portal-subcard-title justify-between">
+                <span class="flex items-center gap-2">
+                  <Wrench class="w-4 h-4" />
+                  <span>Services to Avail <em>*</em></span>
+                </span>
+                <span class="text-xs font-bold" style="color: #e44732">
+                  {{ selectedServices.length }} selected · Est. {{ formatCurrency(totalEstimate) }}
                 </span>
               </div>
-              <button type="button" class="outline" @click="modalStep = 1">
-                <ArrowLeft class="w-3.5 h-3.5" /> Change Service
-              </button>
+
+              <div class="portal-step2-services">
+                <button
+                  v-for="svc in services"
+                  :key="svc.id"
+                  type="button"
+                  class="portal-step2-svc"
+                  :class="{ selected: form.service_ids.includes(svc.id) }"
+                  @click="toggleServiceInForm(svc)"
+                >
+                  <span class="portal-step2-check">
+                    <Check v-if="form.service_ids.includes(svc.id)" class="w-3 h-3" />
+                  </span>
+                  <div class="portal-step2-svc-text">
+                    <b>{{ svc.name }}</b>
+                    <small>{{ formatCurrency(svc.base_price) }} · {{ svc.labor_hours }}h</small>
+                  </div>
+                </button>
+              </div>
+              <span v-if="fieldErrors.service_ids" class="field-error">{{ fieldErrors.service_ids[0] }}</span>
             </div>
 
             <div class="portal-form-split">
@@ -1466,6 +1502,66 @@ onMounted(() => {
   font-size: 11px;
 }
 
+.portal-step2-services {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.portal-step2-svc {
+  text-align: left;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.portal-step2-svc:hover {
+  border-color: #e44732;
+}
+
+.portal-step2-svc.selected {
+  border-color: #e44732;
+  background: #fff5f3;
+}
+
+.portal-step2-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid #cbd5e1;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #ffffff;
+  background: #ffffff;
+}
+
+.portal-step2-svc.selected .portal-step2-check {
+  background: #e44732;
+  border-color: #e44732;
+}
+
+.portal-step2-svc-text {
+  display: grid;
+  gap: 1px;
+}
+
+.portal-step2-svc-text b {
+  font-size: 12px;
+  color: #111827;
+}
+
+.portal-step2-svc-text small {
+  font-size: 10px;
+  color: #64748b;
+  font-weight: 600;
+}
+
 .portal-selected-bar {
   background: #fff5f3;
   border: 1px solid #f7c7c0;
@@ -1633,7 +1729,8 @@ onMounted(() => {
 @media (max-width: 980px) {
   .portal-about-grid,
   .portal-service-showcase,
-  .portal-gallery-grid {
+  .portal-gallery-grid,
+  .portal-step2-services {
     grid-template-columns: repeat(2, 1fr);
   }
   .portal-footer-grid {
@@ -1651,6 +1748,7 @@ onMounted(() => {
   .portal-about-grid,
   .portal-service-showcase,
   .portal-gallery-grid,
+  .portal-step2-services,
   .portal-form-split,
   .portal-confirmed-grid {
     grid-template-columns: 1fr;

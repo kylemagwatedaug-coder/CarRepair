@@ -72,12 +72,24 @@ class PublicAppointmentController extends Controller
     public function store(BookAppointmentRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $service = Service::where('is_active', true)->findOrFail($data['service_id']);
+        $serviceIds = collect($data['service_ids'] ?? [])
+            ->when(empty($data['service_ids']) && ! empty($data['service_id']), fn ($c) => $c->push($data['service_id']))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $services = Service::where('is_active', true)->whereIn('id', $serviceIds)->get();
+        if ($services->count() !== $serviceIds->count()) {
+            throw ValidationException::withMessages([
+                'service_ids' => ['One or more selected services are unavailable.'],
+            ]);
+        }
+
         $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
         $normalizedPlate = strtoupper(trim($data['plate_no']));
         $normalizedPhone = trim($data['phone']);
 
-        $order = DB::transaction(function () use ($data, $service, $appointmentAt, $normalizedPlate, $normalizedPhone) {
+        $order = DB::transaction(function () use ($data, $services, $appointmentAt, $normalizedPlate, $normalizedPhone) {
             $slotCount = RepairOrder::where('appointment_at', $appointmentAt)
                 ->whereNotIn('status', ['Cancelled'])
                 ->lockForUpdate()
@@ -145,23 +157,31 @@ class PublicAppointmentController extends Controller
                 ]);
             }
 
+            $laborTotal = round((float) $services->sum('base_price'), 2);
+
             $order = RepairOrder::create([
                 'customer_id' => $customer->id,
                 'vehicle_id' => $vehicle->id,
                 'appointment_at' => $appointmentAt,
                 'status' => 'Pending',
                 'notes' => $data['notes'] ?? null,
-                'labor_total' => $service->base_price,
+                'labor_total' => $laborTotal,
                 'parts_total' => 0,
             ]);
 
-            $order->services()->attach($service->id, [
-                'hours_billed' => $service->labor_hours,
-                'price' => $service->base_price,
-            ]);
+            $syncData = $services->mapWithKeys(fn (Service $svc) => [
+                $svc->id => [
+                    'hours_billed' => $svc->labor_hours,
+                    'price' => $svc->base_price,
+                ],
+            ])->all();
+
+            $order->services()->attach($syncData);
 
             return $order->load(['vehicle', 'services']);
         });
+
+        $serviceNames = $order->services->pluck('name')->values();
 
         return response()->json([
             'message' => 'Appointment confirmed successfully.',
@@ -170,7 +190,9 @@ class PublicAppointmentController extends Controller
                 'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
                 'status' => $order->status,
                 'appointment_at' => $order->appointment_at?->toIso8601String(),
-                'service' => $order->services->first()?->name,
+                'service' => $serviceNames->implode(', '),
+                'services' => $serviceNames,
+                'labor_total' => $order->labor_total,
                 'vehicle' => [
                     'plate_no' => $order->vehicle->plate_no,
                     'make' => $order->vehicle->make,

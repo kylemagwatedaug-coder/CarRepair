@@ -17,7 +17,9 @@ class BookAppointmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'service_id' => ['required', 'exists:services,id'],
+            'service_id' => ['required_without:service_ids', 'nullable', 'exists:services,id'],
+            'service_ids' => ['required_without:service_id', 'array', 'min:1'],
+            'service_ids.*' => ['required', 'exists:services,id'],
             'full_name' => ['required', 'string', 'max:150'],
             'phone' => ['required', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:150'],
