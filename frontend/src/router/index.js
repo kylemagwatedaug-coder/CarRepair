@@ -20,6 +20,7 @@ const routes = [
   },
   {
     path: '/login',
+    alias: ['/staff', '/admin'],
     name: 'login',
     component: LoginView,
     meta: { guest: true, title: 'Staff Sign In' },
