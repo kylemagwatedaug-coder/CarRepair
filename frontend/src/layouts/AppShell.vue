@@ -24,7 +24,7 @@ const apiOnline = ref(true)
 const globalSearch = ref('')
 
 const nav = [
-  ['Dashboard', '/', LayoutDashboard],
+  ['Dashboard', '/dashboard', LayoutDashboard],
   ['Authentication & Employees', '/employees', Users],
   ['Customers & Vehicles', '/customers', CarFront],
   ['Repair & Services', '/repairs', ClipboardList],
@@ -45,7 +45,7 @@ onMounted(async () => {
 function submitSearch() {
   const term = globalSearch.value.trim()
   if (!term) return
-  if (route.path === '/' || route.path === '/reports') {
+  if (route.path === '/dashboard' || route.path === '/reports') {
     router.push({ path: '/repairs', query: { search: term } })
   } else {
     router.push({ path: route.path, query: { search: term } })
@@ -123,7 +123,10 @@ async function handleLogout() {
 
       <footer>
         <span>CarRepair Workshop Management</span>
-        <span>Laravel Sanctum API · Vue 3 SPA</span>
+        <span>
+          <RouterLink to="/" class="underline mr-3">Customer Booking Portal</RouterLink>
+          Laravel Sanctum API · Vue 3 SPA
+        </span>
       </footer>
     </main>
   </div>

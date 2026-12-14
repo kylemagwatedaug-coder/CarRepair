@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import AppShell from '@/layouts/AppShell.vue'
+import BookAppointmentView from '@/views/BookAppointmentView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import LoginView from '@/views/LoginView.vue'
 import ModuleView from '@/views/ModuleView.vue'
@@ -8,13 +9,23 @@ import ReportsView from '@/views/ReportsView.vue'
 
 const routes = [
   {
+    path: '/',
+    name: 'home',
+    component: BookAppointmentView,
+    meta: { public: true, title: 'Book an Appointment' },
+  },
+  {
+    path: '/book',
+    redirect: '/',
+  },
+  {
     path: '/login',
     name: 'login',
     component: LoginView,
-    meta: { guest: true, title: 'Sign In' },
+    meta: { guest: true, title: 'Staff Sign In' },
   },
   {
-    path: '/',
+    path: '/dashboard',
     component: AppShell,
     meta: { requiresAuth: true },
     children: [
@@ -25,37 +36,37 @@ const routes = [
         meta: { title: 'Dashboard' },
       },
       {
-        path: 'employees',
+        path: '/employees',
         name: 'employees',
         component: ModuleView,
         meta: { title: 'Authentication & Employee Management', key: 'employees' },
       },
       {
-        path: 'customers',
+        path: '/customers',
         name: 'customers',
         component: ModuleView,
         meta: { title: 'Customer & Vehicle Management', key: 'customers' },
       },
       {
-        path: 'repairs',
+        path: '/repairs',
         name: 'repairs',
         component: ModuleView,
         meta: { title: 'Repair & Service Management', key: 'repairs' },
       },
       {
-        path: 'inventory',
+        path: '/inventory',
         name: 'inventory',
         component: ModuleView,
         meta: { title: 'Inventory & Spare Parts Management', key: 'inventory' },
       },
       {
-        path: 'sales',
+        path: '/sales',
         name: 'sales',
         component: ModuleView,
         meta: { title: 'Sales & Payment Management', key: 'sales' },
       },
       {
-        path: 'reports',
+        path: '/reports',
         name: 'reports',
         component: ReportsView,
         meta: { title: 'Reports & Analytics', key: 'reports' },

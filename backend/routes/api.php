@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\PartController;
 use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\PublicAppointmentController;
 use App\Http\Controllers\Api\RepairOrderController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ServiceController;
@@ -16,6 +17,13 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/health', function () {
     return response()->json(['status' => 'ok']);
+});
+
+Route::prefix('public')->group(function () {
+    Route::get('/services', [PublicAppointmentController::class, 'services']);
+    Route::get('/appointments/slots', [PublicAppointmentController::class, 'slots']);
+    Route::post('/appointments', [PublicAppointmentController::class, 'store'])->middleware('throttle:20,1');
+    Route::get('/appointments', [PublicAppointmentController::class, 'lookup'])->middleware('throttle:30,1');
 });
 
 Route::post('/login', [AuthController::class, 'login']);

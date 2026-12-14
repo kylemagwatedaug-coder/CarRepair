@@ -195,6 +195,12 @@ export const moduleDefinitions = {
           },
           { key: 'mechanic.full_name', label: 'Mechanic' },
           {
+            key: 'appointment_at',
+            label: 'Appointment',
+            render: (row) =>
+              row.appointment_at ? String(row.appointment_at).replace('T', ' ').slice(0, 16) : 'Walk-in',
+          },
+          {
             key: 'labor_total',
             label: 'Totals',
             render: (row) =>

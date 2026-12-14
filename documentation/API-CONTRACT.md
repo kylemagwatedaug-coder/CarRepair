@@ -4,6 +4,10 @@ Base URL: `http://127.0.0.1:8000/api` (or `/api` via Vite dev proxy)
 
 ## Public Endpoints
 - `GET /health` -> `{ "status": "ok" }`
+- `GET /public/services` -> list active workshop services
+- `GET /public/appointments/slots?date=YYYY-MM-DD` -> time slot availability
+- `POST /public/appointments` -> create customer, vehicle, and `Pending` repair order appointment
+- `GET /public/appointments?plate_no=...&phone=...` -> look up customer appointments
 - `POST /login` -> `{ "email": "...", "password": "..." }` -> `{ "token": "...", "user": { ... } }`
 
 ## Protected Endpoints (`Authorization: Bearer <token>`)

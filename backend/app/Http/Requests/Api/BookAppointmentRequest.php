@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Http\Requests\Api;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class BookAppointmentRequest extends FormRequest
+{
+    public const TIME_SLOTS = ['08:00', '09:30', '11:00', '13:30', '15:00', '16:30'];
+
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'service_id' => ['required', 'exists:services,id'],
+            'full_name' => ['required', 'string', 'max:150'],
+            'phone' => ['required', 'string', 'max:30'],
+            'email' => ['nullable', 'email', 'max:150'],
+            'vehicle_make' => ['required', 'string', 'max:80'],
+            'vehicle_model' => ['required', 'string', 'max:80'],
+            'plate_no' => ['required', 'string', 'max:30'],
+            'preferred_date' => ['required', 'date', 'after_or_equal:today'],
+            'time_slot' => ['required', Rule::in(self::TIME_SLOTS)],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+}

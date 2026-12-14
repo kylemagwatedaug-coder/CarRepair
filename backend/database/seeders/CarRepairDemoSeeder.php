@@ -103,22 +103,68 @@ class CarRepairDemoSeeder extends Seeder
             ]
         );
 
+        // Deactivate legacy duplicate demo names if present from an earlier seed
+        Service::whereIn('name', [
+            'Change Oil & Filter',
+            'Brake System Inspection & Pad Replacement',
+        ])->update(['is_active' => false]);
+
         $oilService = Service::firstOrCreate(
-            ['name' => 'Change Oil & Filter'],
+            ['name' => 'Oil Change'],
             [
                 'labor_hours' => 1.00,
                 'base_price' => 500.00,
-                'description' => 'Engine oil drain, refill, and filter replacement',
+                'description' => 'Keep your engine running smoothly.',
                 'is_active' => true,
             ]
         );
 
         $brakeService = Service::firstOrCreate(
-            ['name' => 'Brake System Inspection & Pad Replacement'],
+            ['name' => 'Brake Repair'],
             [
                 'labor_hours' => 2.00,
                 'base_price' => 1200.00,
-                'description' => 'Front and rear brake pad replacement and rotor check',
+                'description' => 'Drive safely with reliable brakes.',
+                'is_active' => true,
+            ]
+        );
+
+        Service::firstOrCreate(
+            ['name' => 'Engine Repair'],
+            [
+                'labor_hours' => 3.50,
+                'base_price' => 2500.00,
+                'description' => 'Fix engine issues and performance.',
+                'is_active' => true,
+            ]
+        );
+
+        Service::firstOrCreate(
+            ['name' => 'Tire and Wheel Services'],
+            [
+                'labor_hours' => 1.50,
+                'base_price' => 900.00,
+                'description' => 'New tires, balancing and alignment.',
+                'is_active' => true,
+            ]
+        );
+
+        Service::firstOrCreate(
+            ['name' => 'Electrical Repair'],
+            [
+                'labor_hours' => 2.00,
+                'base_price' => 1400.00,
+                'description' => 'Fix electrical problems with precision.',
+                'is_active' => true,
+            ]
+        );
+
+        Service::firstOrCreate(
+            ['name' => 'General Maintenance'],
+            [
+                'labor_hours' => 1.50,
+                'base_price' => 1000.00,
+                'description' => 'Regular maintenance for a longer life.',
                 'is_active' => true,
             ]
         );

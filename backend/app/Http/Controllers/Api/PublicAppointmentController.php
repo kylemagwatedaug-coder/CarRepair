@@ -1,0 +1,212 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\BookAppointmentRequest;
+use App\Models\Customer;
+use App\Models\RepairOrder;
+use App\Models\Service;
+use App\Models\Vehicle;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class PublicAppointmentController extends Controller
+{
+    private const SLOT_LABELS = [
+        '08:00' => '08:00 AM',
+        '09:30' => '09:30 AM',
+        '11:00' => '11:00 AM',
+        '13:30' => '01:30 PM',
+        '15:00' => '03:00 PM',
+        '16:30' => '04:30 PM',
+    ];
+
+    private const SLOT_CAPACITY = 2;
+
+    public function services(): JsonResponse
+    {
+        $services = Service::where('is_active', true)
+            ->orderBy('id')
+            ->get(['id', 'name', 'labor_hours', 'base_price', 'description']);
+
+        return response()->json(['data' => $services]);
+    }
+
+    public function slots(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'date' => ['required', 'date', 'after_or_equal:today'],
+        ]);
+
+        $date = Carbon::parse($validated['date'])->toDateString();
+
+        $counts = RepairOrder::query()
+            ->whereDate('appointment_at', $date)
+            ->whereNotIn('status', ['Cancelled'])
+            ->get(['appointment_at'])
+            ->groupBy(fn (RepairOrder $order) => $order->appointment_at?->format('H:i'))
+            ->map->count();
+
+        $slots = collect(BookAppointmentRequest::TIME_SLOTS)->map(function (string $slot) use ($counts) {
+            $booked = (int) ($counts[$slot] ?? 0);
+
+            return [
+                'value' => $slot,
+                'label' => self::SLOT_LABELS[$slot] ?? $slot,
+                'booked' => $booked,
+                'capacity' => self::SLOT_CAPACITY,
+                'available' => $booked < self::SLOT_CAPACITY,
+            ];
+        })->values();
+
+        return response()->json([
+            'date' => $date,
+            'data' => $slots,
+        ]);
+    }
+
+    public function store(BookAppointmentRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $service = Service::where('is_active', true)->findOrFail($data['service_id']);
+        $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
+        $normalizedPlate = strtoupper(trim($data['plate_no']));
+        $normalizedPhone = trim($data['phone']);
+
+        $order = DB::transaction(function () use ($data, $service, $appointmentAt, $normalizedPlate, $normalizedPhone) {
+            $slotCount = RepairOrder::where('appointment_at', $appointmentAt)
+                ->whereNotIn('status', ['Cancelled'])
+                ->lockForUpdate()
+                ->count();
+
+            if ($slotCount >= self::SLOT_CAPACITY) {
+                throw ValidationException::withMessages([
+                    'time_slot' => ['Selected time slot is fully booked. Please choose another time.'],
+                ]);
+            }
+
+            $existingVehicle = Vehicle::with('customer')->where('plate_no', $normalizedPlate)->first();
+
+            if ($existingVehicle) {
+                $customer = $existingVehicle->customer;
+                $phoneMatches = trim((string) $customer->phone) === $normalizedPhone;
+                $emailMatches = ! empty($data['email']) && strcasecmp((string) $customer->email, $data['email']) === 0;
+
+                if (! $phoneMatches && ! $emailMatches) {
+                    throw ValidationException::withMessages([
+                        'plate_no' => ['This plate number is registered to another customer contact.'],
+                    ]);
+                }
+
+                $customer->update([
+                    'full_name' => $data['full_name'],
+                    'phone' => $normalizedPhone,
+                    'email' => $data['email'] ?? $customer->email,
+                ]);
+
+                $existingVehicle->update([
+                    'make' => $data['vehicle_make'],
+                    'model' => $data['vehicle_model'],
+                ]);
+                $vehicle = $existingVehicle;
+            } else {
+                $customerQuery = Customer::query();
+                if (! empty($data['email'])) {
+                    $customer = $customerQuery->where('email', $data['email'])
+                        ->orWhere('phone', $normalizedPhone)
+                        ->first();
+                } else {
+                    $customer = $customerQuery->where('phone', $normalizedPhone)->first();
+                }
+
+                if ($customer) {
+                    $customer->update([
+                        'full_name' => $data['full_name'],
+                        'phone' => $normalizedPhone,
+                        'email' => $data['email'] ?? $customer->email,
+                    ]);
+                } else {
+                    $customer = Customer::create([
+                        'full_name' => $data['full_name'],
+                        'phone' => $normalizedPhone,
+                        'email' => $data['email'] ?? null,
+                    ]);
+                }
+
+                $vehicle = Vehicle::create([
+                    'customer_id' => $customer->id,
+                    'plate_no' => $normalizedPlate,
+                    'make' => $data['vehicle_make'],
+                    'model' => $data['vehicle_model'],
+                ]);
+            }
+
+            $order = RepairOrder::create([
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+                'appointment_at' => $appointmentAt,
+                'status' => 'Pending',
+                'notes' => $data['notes'] ?? null,
+                'labor_total' => $service->base_price,
+                'parts_total' => 0,
+            ]);
+
+            $order->services()->attach($service->id, [
+                'hours_billed' => $service->labor_hours,
+                'price' => $service->base_price,
+            ]);
+
+            return $order->load(['vehicle', 'services']);
+        });
+
+        return response()->json([
+            'message' => 'Appointment confirmed successfully.',
+            'data' => [
+                'id' => $order->id,
+                'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
+                'status' => $order->status,
+                'appointment_at' => $order->appointment_at?->toIso8601String(),
+                'service' => $order->services->first()?->name,
+                'vehicle' => [
+                    'plate_no' => $order->vehicle->plate_no,
+                    'make' => $order->vehicle->make,
+                    'model' => $order->vehicle->model,
+                ],
+            ],
+        ], 201);
+    }
+
+    public function lookup(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'plate_no' => ['required', 'string', 'max:30'],
+            'phone' => ['required', 'string', 'max:30'],
+        ]);
+
+        $plate = strtoupper(trim($data['plate_no']));
+        $phone = trim($data['phone']);
+
+        $orders = RepairOrder::with(['vehicle', 'services'])
+            ->whereHas('vehicle', fn ($q) => $q->where('plate_no', $plate))
+            ->whereHas('customer', fn ($q) => $q->where('phone', $phone))
+            ->whereNotNull('appointment_at')
+            ->latest('appointment_at')
+            ->limit(10)
+            ->get()
+            ->map(fn (RepairOrder $order) => [
+                'id' => $order->id,
+                'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
+                'status' => $order->status,
+                'appointment_at' => $order->appointment_at?->toIso8601String(),
+                'service' => $order->services->pluck('name')->implode(', ') ?: 'General Service',
+                'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
+                'notes' => $order->notes,
+            ]);
+
+        return response()->json(['data' => $orders]);
+    }
+}

@@ -65,6 +65,11 @@ async function handleLogin() {
         <small class="hint">
           Authenticated via Laravel Sanctum personal access tokens.
         </small>
+        <div class="text-center mt-4">
+          <RouterLink to="/" class="text-xs text-slate-600 underline">
+            ← Back to Customer Appointment Booking
+          </RouterLink>
+        </div>
       </form>
     </section>
   </main>

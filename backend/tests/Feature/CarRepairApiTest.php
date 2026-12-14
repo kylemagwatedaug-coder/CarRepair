@@ -297,6 +297,67 @@ class CarRepairApiTest extends TestCase
         $this->deleteJson("/api/users/{$cashierId}")->assertOk();
     }
 
+    public function test_public_appointment_booking_slots_and_lookup(): void
+    {
+        $service = Service::create([
+            'name' => 'Engine Repair',
+            'labor_hours' => 3.5,
+            'base_price' => 2500,
+            'description' => 'Fix engine issues and performance.',
+            'is_active' => true,
+        ]);
+
+        $date = now()->addDays(2)->toDateString();
+
+        $this->getJson('/api/public/services')
+            ->assertOk()
+            ->assertJsonFragment(['name' => 'Engine Repair']);
+
+        $this->getJson("/api/public/appointments/slots?date={$date}")
+            ->assertOk()
+            ->assertJsonPath('data.0.value', '08:00')
+            ->assertJsonPath('data.0.available', true);
+
+        $payload = [
+            'service_id' => $service->id,
+            'full_name' => 'Juan Dela Cruz',
+            'phone' => '09171239999',
+            'email' => 'juan@example.test',
+            'vehicle_make' => 'Toyota',
+            'vehicle_model' => 'Vios',
+            'plate_no' => 'ABC-8888',
+            'preferred_date' => $date,
+            'time_slot' => '08:00',
+            'notes' => 'Engine knocking sound',
+        ];
+
+        $this->postJson('/api/public/appointments', $payload)
+            ->assertStatus(201)
+            ->assertJsonPath('data.status', 'Pending')
+            ->assertJsonPath('data.service', 'Engine Repair');
+
+        // Second customer can book the second bay in the same slot
+        $this->postJson('/api/public/appointments', array_merge($payload, [
+            'full_name' => 'Maria Santos',
+            'phone' => '09180001111',
+            'email' => 'maria@example.test',
+            'plate_no' => 'DEF-7777',
+        ]))->assertStatus(201);
+
+        // Third booking in same slot is rejected (capacity 2)
+        $this->postJson('/api/public/appointments', array_merge($payload, [
+            'full_name' => 'Pedro Reyes',
+            'phone' => '09190002222',
+            'email' => 'pedro@example.test',
+            'plate_no' => 'GHI-6666',
+        ]))->assertStatus(422);
+
+        $this->getJson('/api/public/appointments?plate_no=ABC-8888&phone=09171239999')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.service', 'Engine Repair');
+    }
+
     public function test_demo_seeder_and_reports_endpoints(): void
     {
         $this->seed(CarRepairDemoSeeder::class);

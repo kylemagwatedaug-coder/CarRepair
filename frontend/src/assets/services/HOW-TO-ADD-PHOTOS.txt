@@ -1,0 +1,11 @@
+Drop your workshop photos (.jpg, .jpeg, .png, .webp) inside the matching service folder below.
+Any filename works (tip: prefix with 01-, 02-, 03- to control display order):
+
+- oil-change/
+- brake-repair/
+- engine-repair/
+- tire-and-wheel-services/
+- electrical-repair/
+- general-maintenance/
+
+Images placed in these folders appear automatically when customers click "Explore Services" -> select a service.
