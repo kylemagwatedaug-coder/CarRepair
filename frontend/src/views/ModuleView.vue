@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   Search,
@@ -12,6 +12,7 @@ import {
   Printer,
   RotateCcw,
   CheckCircle2,
+  MoreVertical,
   Send,
   X,
 } from 'lucide-vue-next'
@@ -67,6 +68,66 @@ const receiptInvoiceId = ref(null)
 
 const reverseModalRow = ref(null)
 const reverseReason = ref('')
+
+// Row 3-dots action menu
+const openMenuRow = ref(null)
+const menuPosition = ref({ top: 0, left: 0, openUp: false })
+const hasMoreMenu = computed(() =>
+  Boolean(activeTab.value?.supportsStatusUpdate || !activeTab.value?.immutableRecords)
+)
+
+function closeRowMenu() {
+  openMenuRow.value = null
+}
+
+function toggleRowMenu(row, event) {
+  if (openMenuRow.value?.id === row.id) {
+    closeRowMenu()
+    return
+  }
+
+  const rect = event.currentTarget.getBoundingClientRect()
+  const menuWidth = 160
+  const estimatedHeight = 128
+  const openUp = rect.bottom + estimatedHeight > window.innerHeight && rect.top > estimatedHeight
+
+  menuPosition.value = {
+    top: openUp ? rect.top - 6 : rect.bottom + 6,
+    left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+    openUp,
+  }
+  openMenuRow.value = row
+}
+
+function handleGlobalKeydown(event) {
+  if (event.key === 'Escape') {
+    closeRowMenu()
+  }
+}
+
+function handleMenuAction(action) {
+  const row = openMenuRow.value
+  closeRowMenu()
+  if (!row) return
+
+  if (action === 'status') openStatusModal(row)
+  else if (action === 'edit') openEditModal(row)
+  else if (action === 'delete') deleteRecord(row)
+}
+
+onMounted(() => {
+  window.addEventListener('click', closeRowMenu)
+  window.addEventListener('resize', closeRowMenu)
+  window.addEventListener('scroll', closeRowMenu, true)
+  window.addEventListener('keydown', handleGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('click', closeRowMenu)
+  window.removeEventListener('resize', closeRowMenu)
+  window.removeEventListener('scroll', closeRowMenu, true)
+  window.removeEventListener('keydown', handleGlobalKeydown)
+})
 
 function getNestedValue(obj, path) {
   return path.split('.').reduce((acc, part) => (acc == null ? undefined : acc[part]), obj)
@@ -530,16 +591,6 @@ watch(activeTabIndex, () => {
                 </button>
 
                 <button
-                  v-if="activeTab.supportsStatusUpdate"
-                  type="button"
-                  class="icon-btn"
-                  @click="openStatusModal(row)"
-                >
-                  <SlidersHorizontal class="w-3.5 h-3.5" />
-                  Status
-                </button>
-
-                <button
                   v-if="activeTab.supportsStockAdjust"
                   type="button"
                   class="icon-btn"
@@ -570,23 +621,15 @@ watch(activeTabIndex, () => {
                 </button>
 
                 <button
-                  v-if="!activeTab.immutableRecords"
+                  v-if="hasMoreMenu"
                   type="button"
                   class="icon-btn"
-                  @click="openEditModal(row)"
+                  style="padding: 5px 6px;"
+                  aria-label="More actions"
+                  title="Status, Edit, Delete"
+                  @click.stop="toggleRowMenu(row, $event)"
                 >
-                  <Pencil class="w-3.5 h-3.5" />
-                  Edit
-                </button>
-
-                <button
-                  v-if="!activeTab.immutableRecords"
-                  type="button"
-                  class="icon-btn danger"
-                  @click="deleteRecord(row)"
-                >
-                  <Trash2 class="w-3.5 h-3.5" />
-                  Delete
+                  <MoreVertical class="w-4 h-4" />
                 </button>
 
                 <span v-if="row.reversal" class="text-xs text-slate-500">
@@ -862,4 +905,47 @@ watch(activeTabIndex, () => {
     :invoice-id="receiptInvoiceId"
     @close="receiptInvoiceId = null"
   />
+
+  <Teleport to="body">
+    <div
+      v-if="openMenuRow"
+      class="fixed z-50 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+      :style="{
+        top: `${menuPosition.top}px`,
+        left: `${menuPosition.left}px`,
+        transform: menuPosition.openUp ? 'translateY(-100%)' : 'none',
+      }"
+      @click.stop
+    >
+      <button
+        v-if="activeTab.supportsStatusUpdate"
+        type="button"
+        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        @click="handleMenuAction('status')"
+      >
+        <SlidersHorizontal class="w-3.5 h-3.5 text-slate-500" />
+        Status
+      </button>
+
+      <button
+        v-if="!activeTab.immutableRecords"
+        type="button"
+        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        @click="handleMenuAction('edit')"
+      >
+        <Pencil class="w-3.5 h-3.5 text-slate-500" />
+        Edit
+      </button>
+
+      <button
+        v-if="!activeTab.immutableRecords"
+        type="button"
+        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50"
+        @click="handleMenuAction('delete')"
+      >
+        <Trash2 class="w-3.5 h-3.5" />
+        Delete
+      </button>
+    </div>
+  </Teleport>
 </template>

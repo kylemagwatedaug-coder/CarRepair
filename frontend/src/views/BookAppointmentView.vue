@@ -12,14 +12,12 @@ import {
   Disc,
   CircleDot,
   BatteryCharging,
-  Settings,
   Clock,
   Headphones,
   X,
   CheckCircle2,
   Search,
   Images,
-  Sparkles,
   Check,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
@@ -60,22 +58,26 @@ const lookupError = ref('')
 const lookupResults = ref([])
 const lookupSearched = ref(false)
 
-const vehicleMakes = [
-  'Toyota',
-  'Honda',
-  'Mitsubishi',
-  'Nissan',
-  'Ford',
-  'Suzuki',
-  'Hyundai',
-  'Kia',
-  'Mazda',
-  'Isuzu',
-  'Chevrolet',
-  'BMW',
-  'Mercedes-Benz',
-  'Other',
-]
+const vehicleModelsByMake = {
+  Toyota: ['Vios', 'Wigo', 'Innova', 'Fortuner', 'Hilux', 'Avanza', 'Raize', 'Veloz', 'Corolla Altis', 'Camry', 'Rush', 'Hiace', 'Yaris', 'RAV4'],
+  Honda: ['Civic', 'City', 'Brio', 'BR-V', 'CR-V', 'HR-V', 'Jazz', 'Accord', 'Mobilio', 'Odyssey'],
+  Mitsubishi: ['Mirage', 'Mirage G4', 'Xpander', 'Montero Sport', 'Strada', 'L300', 'Triton', 'Outlander'],
+  Nissan: ['Almera', 'Navara', 'Terra', 'Urvan', 'Kicks', 'Livina', 'Juke', 'X-Trail', 'Patrol'],
+  Ford: ['Ranger', 'Everest', 'Territory', 'EcoSport', 'Mustang', 'Explorer', 'Raptor'],
+  Suzuki: ['Swift', 'Dzire', 'Ertiga', 'S-Presso', 'Celerio', 'Jimny', 'XL7', 'Carry', 'Vitara'],
+  Hyundai: ['Accent', 'Reina', 'Tucson', 'Stargazer', 'Creta', 'Santa Fe', 'Staria', 'Elantra', 'Kona'],
+  Kia: ['Soluto', 'Stonic', 'Seltos', 'Sportage', 'Carnival', 'Picanto', 'Sorento'],
+  Mazda: ['Mazda2', 'Mazda3', 'Mazda6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'CX-9', 'BT-50'],
+  Isuzu: ['D-Max', 'mu-X', 'Traviz', 'Crosswind', 'N-Series'],
+  Chevrolet: ['Spark', 'Sail', 'Tracker', 'Trailblazer', 'Colorado', 'Trax'],
+  BMW: ['1 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5', 'X7'],
+  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'S-Class', 'GLA', 'GLC', 'GLE'],
+}
+
+const vehicleMakes = [...Object.keys(vehicleModelsByMake), 'Other']
+
+const selectedModelOption = ref('')
+const customVehicleModel = ref('')
 
 const form = reactive({
   service_ids: [],
@@ -88,6 +90,8 @@ const form = reactive({
   time_slot: '',
   notes: '',
 })
+
+const availableModels = computed(() => vehicleModelsByMake[form.vehicle_make] || [])
 
 const selectedServices = computed(() =>
   services.value.filter((s) => form.service_ids.includes(s.id))
@@ -299,6 +303,37 @@ async function searchAppointments() {
 }
 
 watch(
+  () => form.vehicle_make,
+  (nextMake) => {
+    const models = vehicleModelsByMake[nextMake] || []
+    if (nextMake === 'Other') {
+      selectedModelOption.value = '__other__'
+      form.vehicle_model = customVehicleModel.value.trim()
+      return
+    }
+    if (!models.includes(selectedModelOption.value)) {
+      selectedModelOption.value = ''
+      customVehicleModel.value = ''
+      form.vehicle_model = ''
+    }
+  }
+)
+
+watch(selectedModelOption, (val) => {
+  if (val === '__other__') {
+    form.vehicle_model = customVehicleModel.value.trim()
+  } else {
+    form.vehicle_model = val
+  }
+})
+
+watch(customVehicleModel, (val) => {
+  if (selectedModelOption.value === '__other__' || form.vehicle_make === 'Other') {
+    form.vehicle_model = val.trim()
+  }
+})
+
+watch(
   () => form.preferred_date,
   () => {
     loadSlots()
@@ -317,7 +352,7 @@ onMounted(() => {
     <header class="portal-nav">
       <div class="portal-container portal-nav-inner">
         <a href="#top" class="portal-brand">
-          <span class="portal-logo-badge"><Settings class="w-5 h-5" /></span>
+          <span class="portal-logo-badge"><Wrench class="w-5 h-5" /></span>
           <span>
             <b>CarRepair</b>
             <small>AUTO SERVICE CENTER</small>
@@ -379,70 +414,43 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- Hybrid Elevated 3-Step Cards -->
-    <main id="why-us" class="portal-container portal-about-section">
-      <div class="portal-about-grid">
-        <div class="portal-about-card">
-          <div class="portal-about-top">
-            <span class="portal-step-badge">01</span>
-            <span class="portal-about-icon"><Wrench class="w-4 h-4" /></span>
+    <!-- Professional Footer -->
+    <footer id="contact" class="portal-footer">
+      <div class="portal-container portal-footer-top">
+        <div class="portal-footer-brand">
+          <div class="portal-brand">
+            <span class="portal-logo-badge"><Wrench class="w-5 h-5" /></span>
+            <span>
+              <b>CarRepair</b>
+              <small>AUTO SERVICE CENTER</small>
+            </span>
           </div>
-          <h3>Choose Your Service</h3>
-          <p>Click <b>Appointment</b> and pick from Oil Change, Brake Repair, Engine Repair, Electrical, or Maintenance.</p>
+          <p>
+            Precision automotive maintenance, transparent estimates, and real-time service tracking from drop-off to pickup.
+          </p>
         </div>
-        <div class="portal-about-card">
-          <div class="portal-about-top">
-            <span class="portal-step-badge">02</span>
-            <span class="portal-about-icon"><Calendar class="w-4 h-4" /></span>
-          </div>
-          <h3>Fill Up & Pick a Slot</h3>
-          <p>Enter your contact details, vehicle plate number, and choose an open workshop bay time slot.</p>
+
+        <div class="portal-footer-col">
+          <h4>Customer Portal</h4>
+          <button type="button" @click="openBookModal()">Book an Appointment</button>
+          <button type="button" @click="openExploreModal()">Explore Services</button>
+          <button type="button" @click="myAppointmentsOpen = true">My Appointments</button>
         </div>
-        <div class="portal-about-card">
-          <div class="portal-about-top">
-            <span class="portal-step-badge">03</span>
-            <span class="portal-about-icon"><Sparkles class="w-4 h-4" /></span>
-          </div>
-          <h3>Track Anytime</h3>
-          <p>Get your reference code right away and check live repair progress anytime via <b>My Appointments</b>.</p>
+
+        <div class="portal-footer-col">
+          <h4>Workshop Hours</h4>
+          <span>Monday – Saturday</span>
+          <span>8:00 AM – 5:30 PM</span>
+          <span class="portal-footer-status">
+            <span class="portal-status-dot" />
+            Accepting Online Bookings
+          </span>
         </div>
       </div>
-    </main>
 
-    <!-- Bottom Feature Strip -->
-    <footer id="contact" class="portal-footer">
-      <div class="portal-container portal-footer-grid">
-        <div class="portal-feature">
-          <span><CarFront class="w-5 h-5" /></span>
-          <div>
-            <b>Expert Mechanics</b>
-            <small>Skilled and experienced team</small>
-          </div>
-        </div>
-        <div class="portal-feature">
-          <span><Cog class="w-5 h-5" /></span>
-          <div>
-            <b>Quality Parts</b>
-            <small>Reliable and genuine parts</small>
-          </div>
-        </div>
-        <div class="portal-feature">
-          <span><Clock class="w-5 h-5" /></span>
-          <div>
-            <b>Fast Service</b>
-            <small>Get back on the road sooner</small>
-          </div>
-        </div>
-        <div class="portal-feature">
-          <span><Headphones class="w-5 h-5" /></span>
-          <div>
-            <b>Customer Support</b>
-            <small>Mon–Sat · 8:00 AM – 5:30 PM</small>
-          </div>
-        </div>
-        <div class="portal-tagline">
-          Drive Safe,<br />We'll Take Care of the Rest!
-        </div>
+      <div class="portal-container portal-footer-bottom">
+        <span>© {{ new Date().getFullYear() }} CarRepair Auto Service Center. All rights reserved.</span>
+        <span>Precision Service · Trusted Work</span>
       </div>
     </footer>
 
@@ -719,7 +727,38 @@ onMounted(() => {
 
                 <div class="field">
                   <label for="veh-model">Model <em>*</em></label>
-                  <input id="veh-model" v-model="form.vehicle_model" type="text" placeholder="Enter model (e.g. Vios)" required />
+                  <input
+                    v-if="form.vehicle_make === 'Other'"
+                    id="veh-model"
+                    v-model="customVehicleModel"
+                    type="text"
+                    placeholder="Enter vehicle model"
+                    required
+                  />
+                  <template v-else>
+                    <select
+                      id="veh-model"
+                      v-model="selectedModelOption"
+                      :disabled="!form.vehicle_make"
+                      required
+                    >
+                      <option value="">
+                        {{ form.vehicle_make ? `Select ${form.vehicle_make} model` : 'Select make first' }}
+                      </option>
+                      <option v-for="model in availableModels" :key="model" :value="model">
+                        {{ model }}
+                      </option>
+                      <option v-if="form.vehicle_make" value="__other__">Other (Specify model)</option>
+                    </select>
+                    <input
+                      v-if="selectedModelOption === '__other__'"
+                      v-model="customVehicleModel"
+                      type="text"
+                      class="mt-2"
+                      placeholder="Specify vehicle model"
+                      required
+                    />
+                  </template>
                   <span v-if="fieldErrors.vehicle_model" class="field-error">{{ fieldErrors.vehicle_model[0] }}</span>
                 </div>
 
@@ -1043,9 +1082,12 @@ onMounted(() => {
 
 .portal-hero {
   position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
   background: linear-gradient(115deg, #0d1320, #1b2538 60%, #111827);
   color: #fff;
-  padding: 74px 0 116px;
+  padding: 72px 0 84px;
   overflow: hidden;
 }
 
@@ -1144,79 +1186,6 @@ onMounted(() => {
 
 .portal-hero-meta svg {
   color: #ff705c;
-}
-
-.portal-about-section {
-  margin-top: -54px;
-  position: relative;
-  z-index: 5;
-  padding-bottom: 44px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.portal-about-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-}
-
-.portal-about-card {
-  background: #ffffff;
-  border: 1px solid #e5e8ef;
-  border-top: 3px solid #e44732;
-  border-radius: 14px;
-  padding: 22px;
-  box-shadow: 0 14px 34px rgba(13, 19, 32, 0.08);
-  transition: transform 0.16s, box-shadow 0.16s;
-}
-
-.portal-about-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 18px 40px rgba(13, 19, 32, 0.12);
-}
-
-.portal-about-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.portal-step-badge {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.2px;
-  color: #e44732;
-  background: #fff0ed;
-  padding: 4px 10px;
-  border-radius: 999px;
-}
-
-.portal-about-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: #111827;
-  color: #ff705c;
-  display: grid;
-  place-items: center;
-}
-
-.portal-about-card h3 {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 800;
-  color: #111827;
-}
-
-.portal-about-card p {
-  margin: 0;
-  font-size: 13px;
-  color: #64748b;
-  line-height: 1.55;
 }
 
 .modal-book {
@@ -1642,70 +1611,101 @@ onMounted(() => {
 }
 
 .portal-footer {
-  background: #111827;
-  color: #f8fafc;
+  background: #0b1120;
+  color: #cbd5e1;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.portal-footer-grid {
+.portal-footer-top {
+  padding-top: 40px;
+  padding-bottom: 32px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-  padding-top: 18px;
-  padding-bottom: 18px;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  gap: 32px;
 }
 
-.portal-feature {
+.portal-footer-brand p {
+  margin: 14px 0 0;
+  max-width: 340px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #94a3b8;
+}
+
+.portal-footer-col {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.portal-feature span {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: rgba(228, 71, 50, 0.16);
-  color: #ff705c;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.portal-feature b {
-  display: block;
-  font-size: 12px;
-}
-
-.portal-feature small {
-  color: #9da7b7;
+.portal-footer-col h4 {
+  margin: 0 0 4px;
   font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #f8fafc;
 }
 
-.portal-tagline {
-  background: #e44732;
-  color: #ffffff;
-  padding: 10px 16px;
-  border-radius: 10px;
+.portal-footer-col button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: 13px;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.portal-footer-col button:hover {
+  color: #ff705c;
+}
+
+.portal-footer-col span {
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.portal-footer-status {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #34d399 !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+
+.portal-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.2);
+}
+
+.portal-footer-bottom {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 16px;
+  padding-bottom: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
   font-size: 12px;
-  font-weight: 800;
-  text-align: center;
-  line-height: 1.3;
+  color: #64748b;
 }
 
 @media (max-width: 980px) {
-  .portal-about-grid,
   .portal-service-showcase,
   .portal-gallery-grid,
   .portal-step2-services {
     grid-template-columns: repeat(2, 1fr);
   }
-  .portal-footer-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .portal-tagline {
-    grid-column: 1 / -1;
+  .portal-footer-top {
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -1713,15 +1713,12 @@ onMounted(() => {
   .portal-links {
     display: none;
   }
-  .portal-about-grid,
   .portal-service-showcase,
   .portal-gallery-grid,
   .portal-step2-services,
   .portal-form-split,
-  .portal-confirmed-grid {
-    grid-template-columns: 1fr;
-  }
-  .portal-footer-grid {
+  .portal-confirmed-grid,
+  .portal-footer-top {
     grid-template-columns: 1fr;
   }
 }
