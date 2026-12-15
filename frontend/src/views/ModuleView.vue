@@ -147,7 +147,7 @@ function cellSubText(row, col) {
 }
 
 function badgeClass(value) {
-  if (['Active', 'Paid', 'Completed', 'Confirmed', 'Posted', 'admin'].includes(value)) return 'good'
+  if (['Active', 'Paid', 'Completed', 'Confirmed', 'Posted', 'Recorded', 'admin'].includes(value)) return 'good'
   if (['Pending', 'Waiting Approval', 'Partially Paid', 'manager', 'service_advisor'].includes(value))
     return 'warn'
   if (['Quality Check', 'Ready for Pickup', 'cashier', 'mechanic'].includes(value)) return 'blue'
@@ -370,7 +370,7 @@ async function saveConfirmAndEmail() {
     } else if (email.status === 'logged') {
       confirmNotice.value = {
         type: 'info',
-        text: `${orderCode} confirmed. Email logged for ${email.recipient || confirmModalRow.value.customer?.email} (MAIL_MAILER=log; configure Gmail SMTP in backend/.env for live Gmail delivery).`,
+        text: `${orderCode} confirmed. Email saved to workshop log for ${email.recipient || confirmModalRow.value.customer?.email} (live email sending is currently off).`,
       }
     } else {
       confirmNotice.value = {
@@ -881,10 +881,10 @@ watch(activeTabIndex, () => {
       <div class="modal-body">
         <div v-if="formError" class="alert-banner">{{ formError }}</div>
         <p class="text-xs text-slate-600 m-0">
-          Posted payments cannot be deleted. Recording a reversal preserves audit history and recalculates the invoice balance.
+          Recorded payments cannot be deleted. Reversing a payment keeps a record of the refund and updates the invoice balance.
         </p>
         <div class="field">
-          <label for="reverse-reason">Reversal / Refund Reason</label>
+          <label for="reverse-reason">Reason for Refund / Reversal</label>
           <input id="reverse-reason" v-model="reverseReason" type="text" required />
         </div>
       </div>

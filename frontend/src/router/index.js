@@ -40,7 +40,7 @@ const routes = [
         path: '/employees',
         name: 'employees',
         component: ModuleView,
-        meta: { title: 'Authentication & Employee Management', key: 'employees' },
+        meta: { title: 'Staff & Account Management', key: 'employees' },
       },
       {
         path: '/customers',

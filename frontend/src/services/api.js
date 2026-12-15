@@ -37,6 +37,9 @@ export function formatApiError(error, fallback = 'Request failed') {
   if (error?.response?.data?.message) {
     return error.response.data.message
   }
+  if (error?.code === 'ERR_NETWORK' || [502, 503, 504].includes(error?.response?.status)) {
+    return 'Cannot connect to the workshop server right now. Please make sure the server is running.'
+  }
   if (error?.message) {
     return error.message
   }

@@ -36,7 +36,7 @@ export const USER_ROLES = [
 
 export const moduleDefinitions = {
   employees: {
-    desc: 'Manage staff profiles, positions, workshop user accounts, and role permissions.',
+    desc: 'Manage staff profiles, job positions, and login accounts.',
     tabs: [
       {
         key: 'employees',
@@ -81,7 +81,7 @@ export const moduleDefinitions = {
           { key: 'employee.full_name', label: 'Linked Employee' },
           {
             key: 'is_active',
-            label: 'Account State',
+            label: 'Status',
             render: (row) => (row.is_active ? 'Active' : 'Inactive'),
             badge: true,
           },
@@ -412,9 +412,9 @@ export const moduleDefinitions = {
             optionEndpoint: '/suppliers',
             optionLabel: (item) => item.name,
           },
-          { name: 'sku', label: 'SKU', type: 'text', required: true },
+          { name: 'sku', label: 'Part Code', type: 'text', required: true },
           { name: 'name', label: 'Part Name', type: 'text', required: true },
-          { name: 'stock_qty', label: 'Initial Stock Qty', type: 'number', required: true, createOnly: true, default: 0 },
+          { name: 'stock_qty', label: 'Starting Stock', type: 'number', required: true, createOnly: true, default: 0 },
           { name: 'reorder_level', label: 'Reorder Level', type: 'number', required: true, default: 5 },
           { name: 'unit_cost', label: 'Unit Cost', type: 'number', required: true, step: '0.01', default: 0 },
           { name: 'unit_price', label: 'Unit Price', type: 'number', required: true, step: '0.01', default: 0 },
@@ -441,7 +441,7 @@ export const moduleDefinitions = {
     ],
   },
   sales: {
-    desc: 'Generate invoices, print receipts, record immutable payments, and execute audited reversals.',
+    desc: 'Create invoices, print receipts, record payments, and handle refunds or reversals.',
     tabs: [
       {
         key: 'invoices',
@@ -483,7 +483,7 @@ export const moduleDefinitions = {
           },
           {
             name: 'subtotal',
-            label: 'Subtotal (leave blank to sum labor + parts)',
+            label: 'Subtotal (leave blank to auto-calculate)',
             type: 'number',
             step: '0.01',
             createOnly: true,
@@ -523,8 +523,8 @@ export const moduleDefinitions = {
           { key: 'amount', label: 'Amount', format: formatCurrency },
           {
             key: 'reversal',
-            label: 'Audit State',
-            render: (row) => (row.reversal ? 'Reversed' : 'Posted'),
+            label: 'Payment Status',
+            render: (row) => (row.reversal ? 'Reversed' : 'Recorded'),
             badge: true,
           },
         ],

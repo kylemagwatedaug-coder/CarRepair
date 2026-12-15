@@ -90,7 +90,7 @@ onMounted(loadReports)
     <div>
       <small>CARREPAIR MODULE</small>
       <h2>Reports & Analytics</h2>
-      <p>Review sales collections, repair order throughput, and low-stock inventory summaries.</p>
+      <p>Review total sales, repair progress, and low-stock parts.</p>
     </div>
 
     <button type="button" class="primary" @click="exportCurrentCsv">
@@ -234,7 +234,7 @@ onMounted(loadReports)
       <table>
         <thead>
           <tr>
-            <th>SKU</th>
+            <th>PART CODE</th>
             <th>PART</th>
             <th>SUPPLIER</th>
             <th>IN STOCK</th>

@@ -200,7 +200,7 @@ watch(
     <div class="modal-card modal-wide">
       <div class="modal-head">
         <div>
-          <h3>Repair Order Line Items & Invoicing</h3>
+          <h3>Services, Parts &amp; Billing</h3>
           <small v-if="order" class="text-slate-500">
             RO-{{ String(order.id).padStart(4, '0') }} · {{ order.customer?.full_name }} ·
             {{ order.vehicle?.plate_no }} ({{ order.status }})
@@ -383,7 +383,7 @@ watch(
           :disabled="saving || loading"
           @click="saveLineItems"
         >
-          {{ saving ? 'Saving...' : 'Save Line Items' }}
+          {{ saving ? 'Saving...' : 'Save Changes' }}
         </button>
       </div>
     </div>

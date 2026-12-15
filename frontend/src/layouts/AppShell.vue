@@ -25,7 +25,7 @@ const globalSearch = ref('')
 
 const nav = [
   ['Dashboard', '/dashboard', LayoutDashboard],
-  ['Authentication & Employees', '/employees', Users],
+  ['Staff & Accounts', '/employees', Users],
   ['Customers & Vehicles', '/customers', CarFront],
   ['Repair & Services', '/repairs', ClipboardList],
   ['Inventory & Spare Parts', '/inventory', Package],
@@ -85,7 +85,7 @@ async function handleLogout() {
 
       <div class="side-foot">
         <span class="live-dot" :class="{ offline: !apiOnline }" />
-        <span>{{ apiOnline ? 'API connected' : 'API unreachable' }}</span>
+        <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
       </div>
     </aside>
 
@@ -125,7 +125,7 @@ async function handleLogout() {
         <span>CarRepair Workshop Management</span>
         <span>
           <RouterLink to="/" class="underline mr-3">Customer Booking Portal</RouterLink>
-          Laravel Sanctum API · Vue 3 SPA
+          CarRepair Workshop Portal
         </span>
       </footer>
     </main>

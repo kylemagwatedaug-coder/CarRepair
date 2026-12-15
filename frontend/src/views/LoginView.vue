@@ -42,7 +42,7 @@ async function handleLogin() {
       <form @submit.prevent="handleLogin">
         <small>WELCOME BACK</small>
         <h2>Sign in to CarRepair</h2>
-        <p>Enter your account details to access the workshop API.</p>
+        <p>Enter your account details to access the workshop portal.</p>
 
         <div v-if="auth.error" class="alert-banner">
           <span>{{ auth.error }}</span>
@@ -81,7 +81,7 @@ async function handleLogin() {
         </button>
 
         <small class="hint">
-          Authenticated via Laravel Sanctum personal access tokens.
+          Authorized workshop staff access only.
         </small>
         <div class="text-center mt-4">
           <RouterLink to="/" class="text-xs text-slate-600 underline">

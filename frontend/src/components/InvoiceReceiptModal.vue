@@ -142,7 +142,7 @@ watch(
             <div><span>Subtotal</span><b>{{ formatCurrency(invoice.subtotal) }}</b></div>
             <div><span>Tax</span><b>{{ formatCurrency(invoice.tax) }}</b></div>
             <div class="grand"><span>Total</span><b>{{ formatCurrency(invoice.total) }}</b></div>
-            <div><span>Net Paid</span><b>{{ formatCurrency(netPaid) }}</b></div>
+            <div><span>Total Paid</span><b>{{ formatCurrency(netPaid) }}</b></div>
             <div><span>Balance Due</span><b>{{ formatCurrency(balance) }}</b></div>
           </div>
 
@@ -155,7 +155,7 @@ watch(
                   <th>METHOD</th>
                   <th>REFERENCE</th>
                   <th>AMOUNT</th>
-                  <th>STATE</th>
+                  <th>STATUS</th>
                 </tr>
               </thead>
               <tbody>
@@ -166,7 +166,7 @@ watch(
                   <td>{{ formatCurrency(pay.amount) }}</td>
                   <td>
                     <span class="badge" :class="pay.reversal ? 'muted' : 'good'">
-                      {{ pay.reversal ? `Reversed (${pay.reversal.reason})` : 'Posted' }}
+                      {{ pay.reversal ? `Reversed (${pay.reversal.reason})` : 'Recorded' }}
                     </span>
                   </td>
                 </tr>

@@ -548,11 +548,9 @@ onMounted(() => {
 
             <div v-else class="portal-empty-gallery">
               <Images class="w-8 h-8 mx-auto" style="color: #e44732" />
-              <b>No workshop photos added yet for {{ exploreService.name }}</b>
+              <b>No workshop photos available yet for {{ exploreService.name }}</b>
               <small>
-                Drop your <code>.jpg</code>, <code>.png</code>, or <code>.webp</code> images inside:
-                <br />
-                <code>frontend/src/assets/services/{{ serviceSlug(exploreService.name) }}/</code>
+                Photos of this service will be added soon. You can still reserve a slot anytime.
               </small>
             </div>
           </div>

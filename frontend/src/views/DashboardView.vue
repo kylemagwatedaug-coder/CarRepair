@@ -60,7 +60,7 @@ async function loadDashboard() {
     recentOrders.value = ordersRes.data.data || []
     lowStockParts.value = invRes.data.low_stock || []
   } catch (err) {
-    error.value = formatApiError(err, 'Unable to load dashboard metrics.')
+    error.value = formatApiError(err, 'Unable to load dashboard summary.')
   } finally {
     loading.value = false
   }
@@ -106,7 +106,7 @@ onMounted(loadDashboard)
     </div>
     <span class="period">
       <CalendarDays />
-      {{ loading ? 'Refreshing...' : 'Live API metrics' }}
+      {{ loading ? 'Refreshing...' : 'Live workshop summary' }}
     </span>
   </div>
 
