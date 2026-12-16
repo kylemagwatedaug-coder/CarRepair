@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\Api\AdjustPartStockRequest;
 use App\Http\Requests\Api\SavePartRequest;
 use App\Models\Part;
+use App\Models\StockAdjustment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +32,9 @@ class PartController extends ApiController
     {
         Gate::authorize('view', $part);
 
-        return response()->json($part->load('supplier'));
+        return response()->json(
+            $part->load(['supplier', 'stockAdjustments.adjustedByUser'])
+        );
     }
 
     public function update(SavePartRequest $request, Part $part): JsonResponse
@@ -48,10 +51,13 @@ class PartController extends ApiController
         Gate::authorize('adjustStock', $part);
 
         $data = $request->validated();
+        $userId = $request->user()?->id;
 
-        $updated = DB::transaction(function () use ($part, $data) {
+        $result = DB::transaction(function () use ($part, $data, $userId) {
             $locked = Part::whereKey($part->id)->lockForUpdate()->firstOrFail();
-            $next = $locked->stock_qty + (int) $data['change'];
+            $previousQty = (int) $locked->stock_qty;
+            $change = (int) $data['change'];
+            $next = $previousQty + $change;
 
             if ($next < 0) {
                 throw ValidationException::withMessages([
@@ -61,13 +67,39 @@ class PartController extends ApiController
 
             $locked->update(['stock_qty' => $next]);
 
-            return $locked->load('supplier');
+            $adjustment = StockAdjustment::create([
+                'part_id' => $locked->id,
+                'adjusted_by' => $userId,
+                'change' => $change,
+                'previous_qty' => $previousQty,
+                'new_qty' => $next,
+                'reason' => $data['reason'],
+                'adjusted_at' => now(),
+            ]);
+
+            return [
+                'part' => $locked->load('supplier'),
+                'adjustment' => $adjustment->load('adjustedByUser'),
+            ];
         });
 
         return response()->json([
             'message' => 'Stock adjusted',
-            'data' => $updated,
+            'data' => $result['part'],
+            'adjustment' => $result['adjustment'],
         ]);
+    }
+
+    public function stockHistory(Part $part): JsonResponse
+    {
+        Gate::authorize('view', $part);
+
+        $history = $part->stockAdjustments()
+            ->with('adjustedByUser:id,name,email,role')
+            ->limit(25)
+            ->get();
+
+        return response()->json(['data' => $history]);
     }
 
     public function destroy(Part $part): JsonResponse

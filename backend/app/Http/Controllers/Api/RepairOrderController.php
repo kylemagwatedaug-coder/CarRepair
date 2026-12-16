@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\Api\SaveRepairOrderRequest;
 use App\Http\Requests\Api\UpdateRepairOrderStatusRequest;
 use App\Mail\AppointmentConfirmedMail;
+use App\Mail\RepairStatusUpdatedMail;
 use App\Models\Part;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Vehicle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Mailable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -30,6 +32,15 @@ class RepairOrderController extends ApiController
             $query->whereNotNull('appointment_at');
         }
 
+        if ($request->filled('status') && in_array($request->string('status')->toString(), RepairOrder::STATUSES, true)) {
+            $query->where('status', $request->string('status')->toString());
+        }
+
+        if ($request->boolean('mine') && $request->user()) {
+            $userId = $request->user()->id;
+            $query->whereHas('mechanic', fn ($q) => $q->where('user_id', $userId));
+        }
+
         return $this->list($query, $request);
     }
 
@@ -41,7 +52,7 @@ class RepairOrderController extends ApiController
         $this->ensureVehicleBelongsToCustomer($data['vehicle_id'], $data['customer_id']);
 
         $order = DB::transaction(function () use ($data) {
-            $fields = Arr::except($data, ['services', 'parts']);
+            $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
             $fields['opened_at'] = now();
             if (($fields['status'] ?? null) === 'Completed') {
                 $fields['closed_at'] = now();
@@ -74,8 +85,9 @@ class RepairOrderController extends ApiController
         $vehicleId = (int) ($data['vehicle_id'] ?? $repairOrder->vehicle_id);
         $this->ensureVehicleBelongsToCustomer($vehicleId, $customerId);
 
+        $previousStatus = $repairOrder->status;
         $updated = DB::transaction(function () use ($repairOrder, $data) {
-            $fields = Arr::except($data, ['services', 'parts']);
+            $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
             if (($fields['status'] ?? null) === 'Completed' && ! $repairOrder->closed_at) {
                 $fields['closed_at'] = now();
             }
@@ -86,6 +98,11 @@ class RepairOrderController extends ApiController
             return $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
         });
 
+        if ($updated->status !== $previousStatus && in_array($updated->status, ['Ready for Pickup', 'Completed'], true)) {
+            $this->sendOrderEmail($updated, new RepairStatusUpdatedMail($updated));
+            $updated->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+        }
+
         return $this->updated($updated);
     }
 
@@ -93,6 +110,7 @@ class RepairOrderController extends ApiController
     {
         Gate::authorize('updateStatus', $repairOrder);
 
+        $previousStatus = $repairOrder->status;
         $status = $request->validated('status');
 
         $repairOrder->update([
@@ -100,7 +118,19 @@ class RepairOrderController extends ApiController
             'closed_at' => $status === 'Completed' ? ($repairOrder->closed_at ?? now()) : $repairOrder->closed_at,
         ]);
 
-        return $this->updated($repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']));
+        $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+
+        $emailResult = null;
+        if ($status !== $previousStatus && in_array($status, ['Ready for Pickup', 'Completed'], true)) {
+            $emailResult = $this->sendOrderEmail($repairOrder, new RepairStatusUpdatedMail($repairOrder));
+            $repairOrder->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+        }
+
+        return response()->json([
+            'message' => 'Updated successfully',
+            'data' => $repairOrder,
+            'email' => $emailResult,
+        ]);
     }
 
     public function confirm(Request $request, RepairOrder $repairOrder): JsonResponse
@@ -130,6 +160,20 @@ class RepairOrderController extends ApiController
         $repairOrder->update($updates);
         $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
 
+        $emailResult = $this->sendOrderEmail(
+            $repairOrder,
+            new AppointmentConfirmedMail($repairOrder, $validated['email_message'] ?? null)
+        );
+
+        return response()->json([
+            'message' => 'Repair order confirmed.',
+            'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']),
+            'email' => $emailResult,
+        ]);
+    }
+
+    private function sendOrderEmail(RepairOrder $repairOrder, Mailable $mailable): array
+    {
         $email = trim((string) ($repairOrder->customer?->email ?? ''));
         $mailer = (string) config('mail.default', 'log');
         $emailResult = [
@@ -141,29 +185,24 @@ class RepairOrderController extends ApiController
         if ($email === '') {
             $emailResult['error'] = 'Customer has no email address on file.';
             $repairOrder->update(['email_status' => 'failed']);
-        } else {
-            try {
-                Mail::to($email)->send(new AppointmentConfirmedMail(
-                    $repairOrder,
-                    $validated['email_message'] ?? null
-                ));
-                $emailStatus = $mailer === 'log' ? 'logged' : 'sent';
-                $emailResult['status'] = $emailStatus;
-                $repairOrder->update([
-                    'email_status' => $emailStatus,
-                    'email_sent_at' => now(),
-                ]);
-            } catch (Throwable $e) {
-                $emailResult['error'] = $e->getMessage();
-                $repairOrder->update(['email_status' => 'failed']);
-            }
+
+            return $emailResult;
         }
 
-        return response()->json([
-            'message' => 'Repair order confirmed.',
-            'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']),
-            'email' => $emailResult,
-        ]);
+        try {
+            Mail::to($email)->send($mailable);
+            $emailStatus = $mailer === 'log' ? 'logged' : 'sent';
+            $emailResult['status'] = $emailStatus;
+            $repairOrder->update([
+                'email_status' => $emailStatus,
+                'email_sent_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            $emailResult['error'] = $e->getMessage();
+            $repairOrder->update(['email_status' => 'failed']);
+        }
+
+        return $emailResult;
     }
 
     public function destroy(RepairOrder $repairOrder): JsonResponse

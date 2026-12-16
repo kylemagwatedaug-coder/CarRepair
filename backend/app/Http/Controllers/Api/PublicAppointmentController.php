@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\BookAppointmentRequest;
+use App\Mail\AppointmentBookedMail;
 use App\Models\Customer;
 use App\Models\RepairOrder;
 use App\Models\Service;
@@ -12,7 +13,10 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class PublicAppointmentController extends Controller
 {
@@ -176,13 +180,14 @@ class PublicAppointmentController extends Controller
 
             $order->services()->attach($syncData);
 
-            return $order->load(['vehicle', 'services']);
+            return $order->load(['customer', 'vehicle', 'services']);
         });
 
+        $emailResult = $this->sendBookingReceivedEmail($order);
         $serviceNames = $order->services->pluck('name')->values();
 
         return response()->json([
-            'message' => 'Appointment confirmed successfully.',
+            'message' => 'Appointment booked successfully.',
             'data' => [
                 'id' => $order->id,
                 'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
@@ -197,7 +202,84 @@ class PublicAppointmentController extends Controller
                     'model' => $order->vehicle->model,
                 ],
             ],
+            'email' => $emailResult,
         ], 201);
+    }
+
+    public function cancel(Request $request, RepairOrder $repairOrder): JsonResponse
+    {
+        $data = $request->validate([
+            'plate_no' => ['required', 'string', 'max:30'],
+            'email' => ['required_without:phone', 'nullable', 'email', 'max:150'],
+            'phone' => ['required_without:email', 'nullable', 'string', 'max:30'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $this->ensurePublicOwnership($repairOrder, $data);
+
+        if ($repairOrder->status !== 'Pending') {
+            return response()->json([
+                'message' => 'Only pending appointments can be cancelled online. Please contact the workshop.',
+            ], 409);
+        }
+
+        $notes = $repairOrder->notes;
+        if (! empty($data['reason'])) {
+            $cancelNote = 'Cancelled by customer: '.trim($data['reason']);
+            $notes = $notes ? "{$notes}\n{$cancelNote}" : $cancelNote;
+        }
+
+        $repairOrder->update([
+            'status' => 'Cancelled',
+            'notes' => $notes,
+        ]);
+
+        return response()->json([
+            'message' => 'Appointment cancelled successfully.',
+            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'services'])),
+        ]);
+    }
+
+    public function reschedule(Request $request, RepairOrder $repairOrder): JsonResponse
+    {
+        $data = $request->validate([
+            'plate_no' => ['required', 'string', 'max:30'],
+            'email' => ['required_without:phone', 'nullable', 'email', 'max:150'],
+            'phone' => ['required_without:email', 'nullable', 'string', 'max:30'],
+            'preferred_date' => ['required', 'date', 'after_or_equal:today'],
+            'time_slot' => ['required', Rule::in(BookAppointmentRequest::TIME_SLOTS)],
+        ]);
+
+        $this->ensurePublicOwnership($repairOrder, $data);
+
+        if ($repairOrder->status !== 'Pending') {
+            return response()->json([
+                'message' => 'Only pending appointments can be rescheduled online. Please contact the workshop.',
+            ], 409);
+        }
+
+        $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
+
+        DB::transaction(function () use ($repairOrder, $appointmentAt) {
+            $slotCount = RepairOrder::where('appointment_at', $appointmentAt)
+                ->where('id', '!=', $repairOrder->id)
+                ->whereNotIn('status', ['Cancelled'])
+                ->lockForUpdate()
+                ->count();
+
+            if ($slotCount >= self::SLOT_CAPACITY) {
+                throw ValidationException::withMessages([
+                    'time_slot' => ['Selected time slot is fully booked. Please choose another time.'],
+                ]);
+            }
+
+            $repairOrder->update(['appointment_at' => $appointmentAt]);
+        });
+
+        return response()->json([
+            'message' => 'Appointment rescheduled successfully.',
+            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'services'])),
+        ]);
     }
 
     public function lookup(Request $request): JsonResponse
@@ -229,16 +311,74 @@ class PublicAppointmentController extends Controller
             ->latest('appointment_at')
             ->limit(10)
             ->get()
-            ->map(fn (RepairOrder $order) => [
-                'id' => $order->id,
-                'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
-                'status' => $order->status,
-                'appointment_at' => $order->appointment_at?->toIso8601String(),
-                'service' => $order->services->pluck('name')->implode(', ') ?: 'General Service',
-                'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
-                'notes' => $order->notes,
-            ]);
+            ->map(fn (RepairOrder $order) => $this->formatLookupOrder($order));
 
         return response()->json(['data' => $orders]);
+    }
+
+    private function formatLookupOrder(RepairOrder $order): array
+    {
+        return [
+            'id' => $order->id,
+            'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
+            'status' => $order->status,
+            'appointment_at' => $order->appointment_at?->toIso8601String(),
+            'service' => $order->services->pluck('name')->implode(', ') ?: 'General Service',
+            'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
+            'notes' => $order->notes,
+        ];
+    }
+
+    private function ensurePublicOwnership(RepairOrder $order, array $data): void
+    {
+        $order->loadMissing(['vehicle', 'customer']);
+        $plate = strtoupper(trim($data['plate_no']));
+        $email = isset($data['email']) && trim((string) $data['email']) !== ''
+            ? strtolower(trim((string) $data['email']))
+            : null;
+        $phone = isset($data['phone']) && trim((string) $data['phone']) !== ''
+            ? trim((string) $data['phone'])
+            : null;
+
+        $plateMatches = $order->vehicle && strcasecmp($order->vehicle->plate_no, $plate) === 0;
+        $emailMatches = $email !== null && $order->customer?->email && strcasecmp((string) $order->customer->email, $email) === 0;
+        $phoneMatches = $phone !== null && trim((string) $order->customer?->phone) === $phone;
+
+        if (! $order->appointment_at || ! $plateMatches || (! $emailMatches && ! $phoneMatches)) {
+            abort(404, 'Matching appointment not found.');
+        }
+    }
+
+    private function sendBookingReceivedEmail(RepairOrder $order): array
+    {
+        $email = trim((string) ($order->customer?->email ?? ''));
+        $mailer = (string) config('mail.default', 'log');
+        $result = [
+            'status' => 'failed',
+            'driver' => $mailer,
+            'recipient' => $email,
+        ];
+
+        if ($email === '') {
+            $result['error'] = 'Customer has no email address on file.';
+            $order->update(['email_status' => 'failed']);
+
+            return $result;
+        }
+
+        try {
+            Mail::to($email)->send(new AppointmentBookedMail($order));
+            $status = $mailer === 'log' ? 'logged' : 'sent';
+            $result['status'] = $status;
+            $order->update([
+                'email_status' => $status,
+                'email_sent_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            $result['error'] = $e->getMessage();
+            $order->update(['email_status' => 'failed']);
+        }
+
+        return $result;
     }
 }

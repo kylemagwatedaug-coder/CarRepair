@@ -1,3 +1,5 @@
+import { vehicleMakes, vehicleModelsByMake } from '@/config/vehicleCatalog'
+
 export function formatCurrency(value) {
   return new Intl.NumberFormat('en-PH', {
     style: 'currency',
@@ -162,8 +164,21 @@ export const moduleDefinitions = {
           },
           { name: 'plate_no', label: 'Plate Number', type: 'text', required: true },
           { name: 'vin', label: 'VIN', type: 'text' },
-          { name: 'make', label: 'Make', type: 'text', required: true },
-          { name: 'model', label: 'Model', type: 'text', required: true },
+          {
+            name: 'make',
+            label: 'Make',
+            type: 'select-or-custom',
+            required: true,
+            options: vehicleMakes.filter((m) => m !== 'Other').map((m) => ({ value: m, label: m })),
+          },
+          {
+            name: 'model',
+            label: 'Model',
+            type: 'vehicle-model',
+            dependsOn: 'make',
+            modelMap: vehicleModelsByMake,
+            required: true,
+          },
           { name: 'year', label: 'Year', type: 'number' },
           { name: 'mileage', label: 'Mileage', type: 'number', default: 0 },
         ],
@@ -182,6 +197,8 @@ export const moduleDefinitions = {
         supportsConfirmEmail: true,
         canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         supportsLineItems: true,
+        supportsMineFilter: true,
+        statusFilters: ['All', 'Pending', 'Confirmed', 'In Progress', 'Ready for Pickup', 'Completed'],
         columns: [
           {
             key: 'id',
@@ -266,8 +283,6 @@ export const moduleDefinitions = {
           },
           { name: 'diagnosis', label: 'Diagnosis', type: 'textarea' },
           { name: 'notes', label: 'Notes', type: 'textarea' },
-          { name: 'labor_total', label: 'Labor Total', type: 'number', default: 0, step: '0.01' },
-          { name: 'parts_total', label: 'Parts Total', type: 'number', default: 0, step: '0.01' },
         ],
       },
       {
@@ -279,6 +294,8 @@ export const moduleDefinitions = {
         supportsConfirmEmail: true,
         canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         supportsLineItems: true,
+        supportsMineFilter: true,
+        statusFilters: ['All', 'Pending', 'Confirmed', 'In Progress', 'Ready for Pickup', 'Completed'],
         columns: [
           {
             key: 'id',
@@ -358,8 +375,6 @@ export const moduleDefinitions = {
           },
           { name: 'diagnosis', label: 'Diagnosis', type: 'textarea' },
           { name: 'notes', label: 'Notes', type: 'textarea' },
-          { name: 'labor_total', label: 'Labor Total', type: 'number', default: 0, step: '0.01' },
-          { name: 'parts_total', label: 'Parts Total', type: 'number', default: 0, step: '0.01' },
         ],
       },
       {
@@ -459,7 +474,15 @@ export const moduleDefinitions = {
           { key: 'issued_at', label: 'Issued Date', format: formatDate },
           { key: 'subtotal', label: 'Subtotal', format: formatCurrency },
           { key: 'tax', label: 'Tax', format: formatCurrency },
-          { key: 'total', label: 'Total', format: formatCurrency },
+          {
+            key: 'total',
+            label: 'Total',
+            format: formatCurrency,
+            subRender: (row) =>
+              row.status === 'Void'
+                ? 'Voided'
+                : `Balance: ${formatCurrency(row.balance_due ?? row.total)}`,
+          },
           { key: 'status', label: 'Status', badge: true },
         ],
         fields: [
@@ -535,8 +558,10 @@ export const moduleDefinitions = {
             type: 'select',
             required: true,
             optionEndpoint: '/invoices',
-            optionLabel: (item) =>
-              `INV-${String(item.id).padStart(4, '0')} · ${item.repair_order?.customer?.full_name || ''} (Total ${formatCurrency(item.total)} · ${item.status})`,
+            optionLabel: (item) => {
+              const balance = item.balance_due ?? Math.max(0, Number(item.total || 0))
+              return `INV-${String(item.id).padStart(4, '0')} · ${item.repair_order?.customer?.full_name || ''} (Total ${formatCurrency(item.total)} · Balance ${formatCurrency(balance)} · ${item.status})`
+            },
           },
           {
             name: 'paid_at',

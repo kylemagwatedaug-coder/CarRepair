@@ -60,7 +60,7 @@ class InvoiceController extends ApiController
 
         $invoice->update($data);
 
-        return $this->updated($invoice->load(['repairOrder.customer', 'repairOrder.vehicle', 'payments']));
+        return $this->updated($invoice->load(['repairOrder.customer', 'repairOrder.vehicle', 'payments.reversal']));
     }
 
     public function destroy(Invoice $invoice): JsonResponse

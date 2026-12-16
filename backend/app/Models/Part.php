@@ -26,4 +26,9 @@ class Part extends Model
             ->withPivot(['quantity', 'unit_price'])
             ->withTimestamps();
     }
+
+    public function stockAdjustments()
+    {
+        return $this->hasMany(StockAdjustment::class)->latest('adjusted_at')->latest('id');
+    }
 }

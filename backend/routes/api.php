@@ -24,6 +24,8 @@ Route::prefix('public')->group(function () {
     Route::get('/appointments/slots', [PublicAppointmentController::class, 'slots']);
     Route::post('/appointments', [PublicAppointmentController::class, 'store'])->middleware('throttle:20,1');
     Route::get('/appointments', [PublicAppointmentController::class, 'lookup'])->middleware('throttle:30,1');
+    Route::post('/appointments/{repairOrder}/cancel', [PublicAppointmentController::class, 'cancel'])->middleware('throttle:20,1');
+    Route::patch('/appointments/{repairOrder}/reschedule', [PublicAppointmentController::class, 'reschedule'])->middleware('throttle:20,1');
 });
 
 Route::post('/login', [AuthController::class, 'login']);
@@ -42,6 +44,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/repair-orders/{repairOrder}/confirm', [RepairOrderController::class, 'confirm']);
     Route::apiResource('parts', PartController::class);
     Route::post('/parts/{part}/stock-adjustment', [PartController::class, 'adjustStock']);
+    Route::get('/parts/{part}/stock-adjustments', [PartController::class, 'stockHistory']);
     Route::apiResource('suppliers', SupplierController::class);
     Route::apiResource('invoices', InvoiceController::class);
     Route::apiResource('payments', PaymentController::class);

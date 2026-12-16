@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Mail\AppointmentBookedMail;
 use App\Mail\AppointmentConfirmedMail;
+use App\Mail\RepairStatusUpdatedMail;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Invoice;
@@ -463,5 +465,207 @@ class CarRepairApiTest extends TestCase
                 && $mail->repairOrder->id === $orderId
                 && $mail->customMessage === 'See you at Bay 1!';
         });
+    }
+
+    public function test_stock_adjustment_history_invoice_balance_and_locked_repair_totals(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Sanctum::actingAs($admin);
+
+        // 1. Stock adjustment saves audit history
+        $part = Part::create([
+            'sku' => 'PAD-99',
+            'name' => 'Ceramic Pads',
+            'stock_qty' => 5,
+            'reorder_level' => 2,
+            'unit_cost' => 500,
+            'unit_price' => 800,
+        ]);
+
+        $this->postJson("/api/parts/{$part->id}/stock-adjustment", [
+            'change' => 4,
+            'reason' => 'Supplier restock',
+        ])->assertOk()
+            ->assertJsonPath('data.stock_qty', 9)
+            ->assertJsonPath('adjustment.previous_qty', 5)
+            ->assertJsonPath('adjustment.new_qty', 9)
+            ->assertJsonPath('adjustment.reason', 'Supplier restock');
+
+        $this->getJson("/api/parts/{$part->id}/stock-adjustments")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.adjusted_by', $admin->id)
+            ->assertJsonPath('data.0.reason', 'Supplier restock');
+
+        // 2. Manual labor_total / parts_total cannot override repair order calculations
+        $customer = Customer::create(['full_name' => 'Audit Customer']);
+        $vehicle = Vehicle::create([
+            'customer_id' => $customer->id,
+            'plate_no' => 'AUD-100',
+            'make' => 'Toyota',
+            'model' => 'Vios',
+        ]);
+        $service = Service::create([
+            'name' => 'Brake Service',
+            'labor_hours' => 1.5,
+            'base_price' => 1200,
+        ]);
+
+        $orderRes = $this->postJson('/api/repair-orders', [
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'status' => 'In Progress',
+            'labor_total' => 99999,
+            'parts_total' => 88888,
+            'services' => [['service_id' => $service->id]],
+        ])->assertStatus(201);
+
+        $orderId = $orderRes->json('data.id');
+        $this->assertSame('1200.00', $orderRes->json('data.labor_total'));
+        $this->assertSame('0.00', $orderRes->json('data.parts_total'));
+
+        $this->putJson("/api/repair-orders/{$orderId}", [
+            'labor_total' => 1,
+            'parts_total' => 2,
+        ])->assertOk()
+            ->assertJsonPath('data.labor_total', '1200.00')
+            ->assertJsonPath('data.parts_total', '0.00');
+
+        // 3. Invoice exposes net_paid and balance_due dynamically
+        $invoiceRes = $this->postJson('/api/invoices', [
+            'repair_order_id' => $orderId,
+            'issued_at' => '2026-12-16',
+            'tax' => 0,
+            'status' => 'Unpaid',
+        ])->assertStatus(201)
+            ->assertJsonPath('data.net_paid', 0)
+            ->assertJsonPath('data.balance_due', 1200);
+
+        $invoiceId = $invoiceRes->json('data.id');
+
+        $this->postJson('/api/payments', [
+            'invoice_id' => $invoiceId,
+            'paid_at' => '2026-12-16',
+            'amount' => 450,
+            'method' => 'Cash',
+        ])->assertStatus(201);
+
+        $this->getJson("/api/invoices/{$invoiceId}")
+            ->assertOk()
+            ->assertJsonPath('net_paid', 450)
+            ->assertJsonPath('balance_due', 750);
+    }
+
+    public function test_booking_email_cancel_reschedule_pickup_email_and_filters(): void
+    {
+        Mail::fake();
+        config(['mail.default' => 'smtp']);
+
+        $service = Service::create([
+            'name' => 'General Maintenance',
+            'labor_hours' => 1.5,
+            'base_price' => 1000,
+            'is_active' => true,
+        ]);
+
+        $date = now()->addDays(3)->toDateString();
+        $nextDate = now()->addDays(4)->toDateString();
+
+        // 1. Booking sends initial "Booking Received" email
+        $bookingRes = $this->postJson('/api/public/appointments', [
+            'service_ids' => [$service->id],
+            'full_name' => 'Liza Soberano',
+            'email' => 'liza@example.test',
+            'vehicle_make' => 'Honda',
+            'vehicle_model' => 'City',
+            'plate_no' => 'LZA-2026',
+            'preferred_date' => $date,
+            'time_slot' => '08:00',
+        ])->assertStatus(201)
+            ->assertJsonPath('email.status', 'sent');
+
+        Mail::assertSent(AppointmentBookedMail::class, function (AppointmentBookedMail $mail) {
+            return $mail->hasTo('liza@example.test');
+        });
+
+        $orderId = $bookingRes->json('data.id');
+
+        // 2. Customer can reschedule and cancel while Pending (with matching plate + email)
+        $this->patchJson("/api/public/appointments/{$orderId}/reschedule", [
+            'plate_no' => 'WRONG-00',
+            'email' => 'liza@example.test',
+            'preferred_date' => $nextDate,
+            'time_slot' => '11:00',
+        ])->assertStatus(404);
+
+        $this->patchJson("/api/public/appointments/{$orderId}/reschedule", [
+            'plate_no' => 'LZA-2026',
+            'email' => 'liza@example.test',
+            'preferred_date' => $nextDate,
+            'time_slot' => '11:00',
+        ])->assertOk();
+
+        // Book a second order to test cancel + status/mine filters
+        $secondBooking = $this->postJson('/api/public/appointments', [
+            'service_ids' => [$service->id],
+            'full_name' => 'Liza Soberano',
+            'email' => 'liza@example.test',
+            'vehicle_make' => 'Honda',
+            'vehicle_model' => 'Civic',
+            'plate_no' => 'LZA-2027',
+            'preferred_date' => $nextDate,
+            'time_slot' => '13:30',
+        ])->assertStatus(201);
+        $secondId = $secondBooking->json('data.id');
+
+        $this->postJson("/api/public/appointments/{$secondId}/cancel", [
+            'plate_no' => 'LZA-2027',
+            'email' => 'liza@example.test',
+            'reason' => 'Change of plans',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'Cancelled');
+
+        // 3. Confirming first order blocks online cancel (409), and Ready for Pickup sends email
+        $mechanicUser = User::factory()->create(['role' => 'mechanic', 'is_active' => true]);
+        $mechanic = Employee::create([
+            'user_id' => $mechanicUser->id,
+            'full_name' => 'Mechanic One',
+            'email' => 'mech1@example.test',
+            'position' => 'Mechanic',
+            'status' => 'Active',
+        ]);
+
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Sanctum::actingAs($admin);
+
+        $this->postJson("/api/repair-orders/{$orderId}/confirm", [
+            'mechanic_id' => $mechanic->id,
+        ])->assertOk();
+
+        $this->postJson("/api/public/appointments/{$orderId}/cancel", [
+            'plate_no' => 'LZA-2026',
+            'email' => 'liza@example.test',
+        ])->assertStatus(409);
+
+        $this->patchJson("/api/repair-orders/{$orderId}/status", [
+            'status' => 'Ready for Pickup',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'Ready for Pickup')
+            ->assertJsonPath('email.status', 'sent');
+
+        Mail::assertSent(RepairStatusUpdatedMail::class, function (RepairStatusUpdatedMail $mail) use ($orderId) {
+            return $mail->hasTo('liza@example.test') && $mail->repairOrder->id === $orderId;
+        });
+
+        // 4. Status and ?mine=1 filtering for mechanics
+        Sanctum::actingAs($mechanicUser);
+        $this->getJson('/api/repair-orders?mine=1&status=Ready%20for%20Pickup')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $orderId);
+
+        $this->getJson('/api/repair-orders?mine=1&status=Cancelled')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 }

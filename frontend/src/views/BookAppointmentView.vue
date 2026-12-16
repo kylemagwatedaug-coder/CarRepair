@@ -22,6 +22,7 @@ import {
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { formatCurrency } from '@/config/modules'
+import { vehicleMakes, vehicleModelsByMake } from '@/config/vehicleCatalog'
 
 const today = new Date().toISOString().slice(0, 10)
 
@@ -57,24 +58,13 @@ const lookupLoading = ref(false)
 const lookupError = ref('')
 const lookupResults = ref([])
 const lookupSearched = ref(false)
-
-const vehicleModelsByMake = {
-  Toyota: ['Vios', 'Wigo', 'Innova', 'Fortuner', 'Hilux', 'Avanza', 'Raize', 'Veloz', 'Corolla Altis', 'Camry', 'Rush', 'Hiace', 'Yaris', 'RAV4'],
-  Honda: ['Civic', 'City', 'Brio', 'BR-V', 'CR-V', 'HR-V', 'Jazz', 'Accord', 'Mobilio', 'Odyssey'],
-  Mitsubishi: ['Mirage', 'Mirage G4', 'Xpander', 'Montero Sport', 'Strada', 'L300', 'Triton', 'Outlander'],
-  Nissan: ['Almera', 'Navara', 'Terra', 'Urvan', 'Kicks', 'Livina', 'Juke', 'X-Trail', 'Patrol'],
-  Ford: ['Ranger', 'Everest', 'Territory', 'EcoSport', 'Mustang', 'Explorer', 'Raptor'],
-  Suzuki: ['Swift', 'Dzire', 'Ertiga', 'S-Presso', 'Celerio', 'Jimny', 'XL7', 'Carry', 'Vitara'],
-  Hyundai: ['Accent', 'Reina', 'Tucson', 'Stargazer', 'Creta', 'Santa Fe', 'Staria', 'Elantra', 'Kona'],
-  Kia: ['Soluto', 'Stonic', 'Seltos', 'Sportage', 'Carnival', 'Picanto', 'Sorento'],
-  Mazda: ['Mazda2', 'Mazda3', 'Mazda6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'CX-9', 'BT-50'],
-  Isuzu: ['D-Max', 'mu-X', 'Traviz', 'Crosswind', 'N-Series'],
-  Chevrolet: ['Spark', 'Sail', 'Tracker', 'Trailblazer', 'Colorado', 'Trax'],
-  BMW: ['1 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5', 'X7'],
-  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'S-Class', 'GLA', 'GLC', 'GLE'],
-}
-
-const vehicleMakes = [...Object.keys(vehicleModelsByMake), 'Other']
+const lookupNotice = ref('')
+const lookupActionLoading = ref(false)
+const rescheduleRow = ref(null)
+const rescheduleDate = ref(today)
+const rescheduleSlot = ref('')
+const rescheduleSlots = ref([])
+const rescheduleSlotsLoading = ref(false)
 
 const selectedModelOption = ref('')
 const customVehicleModel = ref('')
@@ -284,6 +274,7 @@ function resetBooking() {
 
 async function searchAppointments() {
   lookupError.value = ''
+  lookupNotice.value = ''
   lookupLoading.value = true
   lookupSearched.value = true
   try {
@@ -301,6 +292,85 @@ async function searchAppointments() {
     lookupLoading.value = false
   }
 }
+
+async function loadRescheduleSlots() {
+  if (!rescheduleDate.value) return
+  rescheduleSlotsLoading.value = true
+  try {
+    const { data } = await api.get('/public/appointments/slots', {
+      params: { date: rescheduleDate.value },
+    })
+    rescheduleSlots.value = data.data || []
+    const stillValid = rescheduleSlots.value.some((s) => s.value === rescheduleSlot.value && s.available)
+    if (!stillValid) {
+      const firstOpen = rescheduleSlots.value.find((s) => s.available)
+      rescheduleSlot.value = firstOpen ? firstOpen.value : ''
+    }
+  } catch {
+    rescheduleSlots.value = []
+  } finally {
+    rescheduleSlotsLoading.value = false
+  }
+}
+
+function openReschedule(item) {
+  rescheduleRow.value = item
+  rescheduleDate.value = item.appointment_at ? String(item.appointment_at).slice(0, 10) : today
+  rescheduleSlot.value = ''
+  lookupError.value = ''
+  lookupNotice.value = ''
+  loadRescheduleSlots()
+}
+
+async function submitReschedule() {
+  if (!rescheduleRow.value) return
+  lookupActionLoading.value = true
+  lookupError.value = ''
+  lookupNotice.value = ''
+  try {
+    const { data } = await api.patch(`/public/appointments/${rescheduleRow.value.id}/reschedule`, {
+      plate_no: lookupPlate.value.trim(),
+      email: lookupEmail.value.trim(),
+      preferred_date: rescheduleDate.value,
+      time_slot: rescheduleSlot.value,
+    })
+    lookupResults.value = lookupResults.value.map((r) =>
+      r.id === rescheduleRow.value.id ? data.data : r
+    )
+    lookupNotice.value = `${rescheduleRow.value.reference} rescheduled successfully.`
+    rescheduleRow.value = null
+    await loadSlots()
+  } catch (err) {
+    lookupError.value = formatApiError(err, 'Unable to reschedule appointment.')
+  } finally {
+    lookupActionLoading.value = false
+  }
+}
+
+async function cancelAppointment(item) {
+  if (!window.confirm(`Cancel appointment ${item.reference}?`)) return
+  lookupActionLoading.value = true
+  lookupError.value = ''
+  lookupNotice.value = ''
+  try {
+    const { data } = await api.post(`/public/appointments/${item.id}/cancel`, {
+      plate_no: lookupPlate.value.trim(),
+      email: lookupEmail.value.trim(),
+    })
+    lookupResults.value = lookupResults.value.map((r) => (r.id === item.id ? data.data : r))
+    if (rescheduleRow.value?.id === item.id) rescheduleRow.value = null
+    lookupNotice.value = `${item.reference} has been cancelled.`
+    await loadSlots()
+  } catch (err) {
+    lookupError.value = formatApiError(err, 'Unable to cancel appointment.')
+  } finally {
+    lookupActionLoading.value = false
+  }
+}
+
+watch(rescheduleDate, () => {
+  if (rescheduleRow.value) loadRescheduleSlots()
+})
 
 watch(
   () => form.vehicle_make,
@@ -821,9 +891,9 @@ onMounted(() => {
             <div class="portal-confirmed-icon">
               <CheckCircle2 class="w-10 h-10" />
             </div>
-            <h3>Appointment Confirmed!</h3>
+            <h3>Booking Received!</h3>
             <p>
-              Your booking reference is <strong>{{ confirmation.reference }}</strong>. We will see you at your scheduled time.
+              Your booking reference is <strong>{{ confirmation.reference }}</strong>. We sent a summary to your email and will notify you once confirmed.
             </p>
 
             <div class="portal-confirmed-grid">
@@ -893,6 +963,48 @@ onMounted(() => {
           </form>
 
           <div v-if="lookupError" class="alert-banner">{{ lookupError }}</div>
+          <div v-if="lookupNotice" class="success-banner">{{ lookupNotice }}</div>
+
+          <form
+            v-if="rescheduleRow"
+            class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3"
+            @submit.prevent="submitReschedule"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-xs text-slate-800">
+                Reschedule {{ rescheduleRow.reference }} ({{ rescheduleRow.service }})
+              </strong>
+              <button type="button" class="icon-btn" @click="rescheduleRow = null">
+                <X class="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div class="portal-form-split">
+              <div class="field">
+                <label for="resched-date">New Date</label>
+                <input id="resched-date" v-model="rescheduleDate" type="date" :min="today" required />
+              </div>
+              <div class="field">
+                <label for="resched-slot">New Time Slot</label>
+                <select id="resched-slot" v-model="rescheduleSlot" :disabled="rescheduleSlotsLoading" required>
+                  <option value="">{{ rescheduleSlotsLoading ? 'Loading slots...' : 'Select time slot' }}</option>
+                  <option
+                    v-for="slot in rescheduleSlots"
+                    :key="slot.value"
+                    :value="slot.value"
+                    :disabled="!slot.available"
+                  >
+                    {{ slot.label }} ({{ bayLabel(slot) }})
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="outline" @click="rescheduleRow = null">Cancel</button>
+              <button type="submit" class="portal-gold-btn" :disabled="lookupActionLoading">
+                {{ lookupActionLoading ? 'Saving...' : 'Save New Schedule' }}
+              </button>
+            </div>
+          </form>
 
           <div v-if="lookupResults.length" class="table-scroll">
             <table>
@@ -903,6 +1015,7 @@ onMounted(() => {
                   <th>VEHICLE</th>
                   <th>SCHEDULE</th>
                   <th>STATUS</th>
+                  <th>ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
@@ -912,6 +1025,27 @@ onMounted(() => {
                   <td>{{ item.vehicle }}</td>
                   <td>{{ formatSlotTime(item.appointment_at) }}</td>
                   <td><span class="badge" :class="item.status === 'Confirmed' || item.status === 'Completed' ? 'good' : item.status === 'Ready for Pickup' || item.status === 'Quality Check' ? 'blue' : item.status === 'Cancelled' ? 'muted' : 'warn'">{{ item.status }}</span></td>
+                  <td>
+                    <div v-if="item.status === 'Pending'" class="row-actions">
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        :disabled="lookupActionLoading"
+                        @click="openReschedule(item)"
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn danger"
+                        :disabled="lookupActionLoading"
+                        @click="cancelAppointment(item)"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <span v-else class="text-xs text-slate-400">—</span>
+                  </td>
                 </tr>
               </tbody>
             </table>

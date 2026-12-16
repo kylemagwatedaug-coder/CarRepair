@@ -18,7 +18,7 @@ import {
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
-import { moduleDefinitions, REPAIR_STATUSES } from '@/config/modules'
+import { formatCurrency, moduleDefinitions, REPAIR_STATUSES } from '@/config/modules'
 import RepairOrderItemsModal from '@/components/RepairOrderItemsModal.vue'
 import InvoiceReceiptModal from '@/components/InvoiceReceiptModal.vue'
 
@@ -38,6 +38,8 @@ const activeTab = computed(() => visibleTabs.value[activeTabIndex.value] || visi
 const rows = ref([])
 const pagination = ref({ current_page: 1, last_page: 1, total: 0 })
 const searchQuery = ref('')
+const statusFilter = ref('All')
+const mineOnly = ref(false)
 const loading = ref(false)
 const error = ref('')
 
@@ -48,6 +50,8 @@ const saving = ref(false)
 const formError = ref('')
 const fieldErrors = ref({})
 const formState = reactive({})
+const selectOptionState = reactive({})
+const customSelectInput = reactive({})
 const relationOptions = reactive({})
 
 // Specialized modals
@@ -62,7 +66,14 @@ const confirmNotice = ref(null)
 const stockModalRow = ref(null)
 const stockChange = ref(1)
 const stockReason = ref('')
+const stockHistory = ref([])
+const stockHistoryLoading = ref(false)
 
+const selectedPaymentInvoice = computed(() => {
+  if (!modalOpen.value || activeTab.value?.key !== 'payments' || !formState.invoice_id) return null
+  const list = relationOptions['/invoices'] || []
+  return list.find((inv) => String(inv.id) === String(formState.invoice_id)) || null
+})
 const lineItemsOrderId = ref(null)
 const receiptInvoiceId = ref(null)
 
@@ -180,13 +191,18 @@ async function fetchRecords(page = 1) {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await api.get(activeTab.value.endpoint, {
-      params: {
-        page,
-        per_page: 15,
-        search: searchQuery.value.trim() || undefined,
-      },
-    })
+    const params = {
+      page,
+      per_page: 15,
+      search: searchQuery.value.trim() || undefined,
+    }
+    if (activeTab.value.statusFilters && statusFilter.value !== 'All') {
+      params.status = statusFilter.value
+    }
+    if (activeTab.value.supportsMineFilter && mineOnly.value) {
+      params.mine = 1
+    }
+    const { data } = await api.get(activeTab.value.endpoint, { params })
     rows.value = data.data || []
     pagination.value = {
       current_page: data.current_page || 1,
@@ -224,6 +240,78 @@ function filteredOptions(field) {
   return list.filter((item) => String(item[field.dependsOn]) === String(parentVal))
 }
 
+function syncCustomFieldControls() {
+  Object.keys(selectOptionState).forEach((k) => delete selectOptionState[k])
+  Object.keys(customSelectInput).forEach((k) => delete customSelectInput[k])
+
+  for (const field of activeTab.value.fields) {
+    if (field.type === 'select-or-custom') {
+      const val = String(formState[field.name] ?? '')
+      const allowed = (field.options || []).map((o) => o.value)
+      if (!val) {
+        selectOptionState[field.name] = ''
+        customSelectInput[field.name] = ''
+      } else if (allowed.includes(val)) {
+        selectOptionState[field.name] = val
+        customSelectInput[field.name] = ''
+      } else {
+        selectOptionState[field.name] = '__other__'
+        customSelectInput[field.name] = val
+      }
+    } else if (field.type === 'vehicle-model') {
+      const val = String(formState[field.name] ?? '')
+      const parentVal = String(formState[field.dependsOn] ?? '')
+      const models = field.modelMap?.[parentVal] || []
+      if (!val) {
+        selectOptionState[field.name] = parentVal && !models.length ? '__other__' : ''
+        customSelectInput[field.name] = ''
+      } else if (models.includes(val)) {
+        selectOptionState[field.name] = val
+        customSelectInput[field.name] = ''
+      } else {
+        selectOptionState[field.name] = '__other__'
+        customSelectInput[field.name] = val
+      }
+    }
+  }
+}
+
+function getModelOptions(field) {
+  const parentVal = String(formState[field.dependsOn] ?? '')
+  return field.modelMap?.[parentVal] || []
+}
+
+function onSelectOrCustomChange(field) {
+  const chosen = selectOptionState[field.name]
+  if (chosen === '__other__') {
+    formState[field.name] = (customSelectInput[field.name] || '').trim()
+  } else {
+    customSelectInput[field.name] = ''
+    formState[field.name] = chosen
+  }
+
+  if (field.name === 'make') {
+    const modelField = activeTab.value.fields.find((f) => f.type === 'vehicle-model')
+    if (modelField) {
+      const models = modelField.modelMap?.[formState.make] || []
+      if (!models.length && formState.make) {
+        selectOptionState[modelField.name] = '__other__'
+        formState[modelField.name] = (customSelectInput[modelField.name] || '').trim()
+      } else if (!models.includes(selectOptionState[modelField.name])) {
+        selectOptionState[modelField.name] = ''
+        customSelectInput[modelField.name] = ''
+        formState[modelField.name] = ''
+      }
+    }
+  }
+}
+
+function onCustomTextInput(field) {
+  if (selectOptionState[field.name] === '__other__' || (field.type === 'vehicle-model' && !getModelOptions(field).length)) {
+    formState[field.name] = (customSelectInput[field.name] || '').trim()
+  }
+}
+
 async function openCreateModal() {
   editingId.value = null
   formError.value = ''
@@ -233,6 +321,7 @@ async function openCreateModal() {
   for (const field of activeTab.value.fields) {
     formState[field.name] = field.default ?? ''
   }
+  syncCustomFieldControls()
 
   await loadSelectOptions()
   modalOpen.value = true
@@ -259,6 +348,7 @@ async function openEditModal(row) {
     }
     formState[field.name] = val ?? (field.default ?? '')
   }
+  syncCustomFieldControls()
 
   await loadSelectOptions()
   modalOpen.value = true
@@ -324,9 +414,26 @@ async function saveStatus() {
   saving.value = true
   formError.value = ''
   try {
-    await api.patch(`/repair-orders/${statusModalRow.value.id}/status`, {
+    const orderCode = `RO-${String(statusModalRow.value.id).padStart(4, '0')}`
+    const { data } = await api.patch(`/repair-orders/${statusModalRow.value.id}/status`, {
       status: statusValue.value,
     })
+    if (data.email?.status === 'sent') {
+      confirmNotice.value = {
+        type: 'success',
+        text: `${orderCode} marked as ${statusValue.value} and email sent to ${data.email.recipient}.`,
+      }
+    } else if (data.email?.status === 'logged') {
+      confirmNotice.value = {
+        type: 'info',
+        text: `${orderCode} marked as ${statusValue.value}. Email saved to workshop log for ${data.email.recipient} (live email sending is currently off).`,
+      }
+    } else if (data.email?.status === 'failed') {
+      confirmNotice.value = {
+        type: 'error',
+        text: `${orderCode} marked as ${statusValue.value}, but email notification failed: ${data.email.error || 'Unknown error'}`,
+      }
+    }
     statusModalRow.value = null
     await fetchRecords(pagination.value.current_page)
   } catch (err) {
@@ -387,11 +494,21 @@ async function saveConfirmAndEmail() {
   }
 }
 
-function openStockModal(row) {
+async function openStockModal(row) {
   stockModalRow.value = row
   stockChange.value = 1
   stockReason.value = 'Stock received'
   formError.value = ''
+  stockHistory.value = []
+  stockHistoryLoading.value = true
+  try {
+    const { data } = await api.get(`/parts/${row.id}/stock-adjustments`)
+    stockHistory.value = data.data || []
+  } catch {
+    stockHistory.value = []
+  } finally {
+    stockHistoryLoading.value = false
+  }
 }
 
 async function saveStockAdjustment() {
@@ -453,6 +570,8 @@ watch(
   () => route.meta.key,
   () => {
     activeTabIndex.value = 0
+    statusFilter.value = 'All'
+    mineOnly.value = auth.user?.role === 'mechanic' && Boolean(activeTab.value?.supportsMineFilter)
     searchQuery.value = route.query.search ? String(route.query.search) : ''
     fetchRecords(1)
   },
@@ -470,8 +589,23 @@ watch(
 )
 
 watch(activeTabIndex, () => {
+  statusFilter.value = 'All'
+  mineOnly.value = auth.user?.role === 'mechanic' && Boolean(activeTab.value?.supportsMineFilter)
   fetchRecords(1)
 })
+
+watch(
+  () => formState.invoice_id,
+  (invoiceId) => {
+    if (!modalOpen.value || editingId.value || activeTab.value?.key !== 'payments' || !invoiceId) return
+    const inv = (relationOptions['/invoices'] || []).find(
+      (item) => String(item.id) === String(invoiceId)
+    )
+    if (inv) {
+      formState.amount = Number(inv.balance_due ?? inv.total ?? 0)
+    }
+  }
+)
 </script>
 
 <template>
@@ -545,6 +679,42 @@ watch(activeTabIndex, () => {
           Export CSV
         </button>
       </div>
+    </div>
+
+    <div
+      v-if="activeTab.statusFilters || activeTab.supportsMineFilter"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 bg-slate-50/70"
+    >
+      <div v-if="activeTab.statusFilters" class="flex flex-wrap items-center gap-1.5">
+        <button
+          v-for="statusOpt in activeTab.statusFilters"
+          :key="statusOpt"
+          type="button"
+          class="rounded-lg border px-2.5 py-1 text-xs font-semibold transition"
+          :class="
+            statusFilter === statusOpt
+              ? 'border-slate-900 bg-slate-900 text-white'
+              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+          "
+          @click="statusFilter = statusOpt; fetchRecords(1)"
+        >
+          {{ statusOpt }}
+        </button>
+      </div>
+
+      <button
+        v-if="activeTab.supportsMineFilter"
+        type="button"
+        class="rounded-lg border px-3 py-1 text-xs font-semibold transition"
+        :class="
+          mineOnly
+            ? 'border-rose-600 bg-rose-50 text-rose-700'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+        "
+        @click="mineOnly = !mineOnly; fetchRecords(1)"
+      >
+        {{ mineOnly ? 'Showing: My Assigned Jobs' : 'My Assigned Jobs' }}
+      </button>
     </div>
 
     <div class="table-scroll">
@@ -686,6 +856,13 @@ watch(activeTabIndex, () => {
       <div class="modal-body">
         <div v-if="formError" class="alert-banner">{{ formError }}</div>
 
+        <div
+          v-if="editingId && activeTab.supportsLineItems"
+          class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
+        >
+          Labor and parts totals are automatically calculated from <strong>Items / Invoice</strong>.
+        </div>
+
         <template v-for="field in activeTab.fields" :key="field.name">
           <div v-if="!(editingId && field.createOnly)" class="field">
             <label :for="field.name">{{ field.label }}</label>
@@ -713,6 +890,68 @@ watch(activeTabIndex, () => {
               </template>
             </select>
 
+            <template v-else-if="field.type === 'select-or-custom'">
+              <select
+                :id="field.name"
+                v-model="selectOptionState[field.name]"
+                :required="isFieldRequired(field)"
+                @change="onSelectOrCustomChange(field)"
+              >
+                <option value="">Select...</option>
+                <option v-for="opt in field.options || []" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+                <option value="__other__">Other (Specify)</option>
+              </select>
+              <input
+                v-if="selectOptionState[field.name] === '__other__'"
+                v-model="customSelectInput[field.name]"
+                type="text"
+                class="mt-2"
+                :placeholder="`Specify ${field.label.toLowerCase()}`"
+                :required="isFieldRequired(field)"
+                @input="onCustomTextInput(field)"
+              />
+            </template>
+
+            <template v-else-if="field.type === 'vehicle-model'">
+              <input
+                v-if="formState[field.dependsOn] && !getModelOptions(field).length"
+                :id="field.name"
+                v-model="customSelectInput[field.name]"
+                type="text"
+                placeholder="Enter vehicle model"
+                :required="isFieldRequired(field)"
+                @input="onCustomTextInput(field)"
+              />
+              <template v-else>
+                <select
+                  :id="field.name"
+                  v-model="selectOptionState[field.name]"
+                  :disabled="!formState[field.dependsOn]"
+                  :required="isFieldRequired(field)"
+                  @change="onSelectOrCustomChange(field)"
+                >
+                  <option value="">
+                    {{ formState[field.dependsOn] ? `Select ${formState[field.dependsOn]} model` : 'Select make first' }}
+                  </option>
+                  <option v-for="m in getModelOptions(field)" :key="m" :value="m">
+                    {{ m }}
+                  </option>
+                  <option v-if="formState[field.dependsOn]" value="__other__">Other (Specify model)</option>
+                </select>
+                <input
+                  v-if="selectOptionState[field.name] === '__other__'"
+                  v-model="customSelectInput[field.name]"
+                  type="text"
+                  class="mt-2"
+                  placeholder="Specify vehicle model"
+                  :required="isFieldRequired(field)"
+                  @input="onCustomTextInput(field)"
+                />
+              </template>
+            </template>
+
             <textarea
               v-else-if="field.type === 'textarea'"
               :id="field.name"
@@ -737,6 +976,19 @@ watch(activeTabIndex, () => {
             <span v-if="fieldErrors[field.name]" class="field-error">
               {{ fieldErrors[field.name][0] }}
             </span>
+
+            <div
+              v-if="field.name === 'invoice_id' && selectedPaymentInvoice"
+              class="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                Invoice Total: <strong>{{ formatCurrency(selectedPaymentInvoice.total) }}</strong>
+                · Paid: <strong>{{ formatCurrency(selectedPaymentInvoice.net_paid ?? 0) }}</strong>
+              </span>
+              <span class="text-rose-700 font-semibold">
+                Remaining Balance: {{ formatCurrency(selectedPaymentInvoice.balance_due ?? selectedPaymentInvoice.total) }}
+              </span>
+            </div>
           </div>
         </template>
       </div>
@@ -860,6 +1112,39 @@ watch(activeTabIndex, () => {
         <div class="field">
           <label for="stock-reason">Reason</label>
           <input id="stock-reason" v-model="stockReason" type="text" required />
+        </div>
+
+        <div class="mt-2 border-t border-slate-200 pt-3">
+          <div class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+            Recent Stock Adjustment History
+          </div>
+          <div v-if="stockHistoryLoading" class="text-xs text-slate-500">Loading history...</div>
+          <div v-else-if="!stockHistory.length" class="text-xs text-slate-500">
+            No stock adjustments recorded yet for this part.
+          </div>
+          <div v-else class="max-h-44 space-y-2 overflow-y-auto pr-1">
+            <div
+              v-for="item in stockHistory"
+              :key="item.id"
+              class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold" :class="item.change > 0 ? 'text-emerald-700' : 'text-rose-700'">
+                  {{ item.change > 0 ? `+${item.change}` : item.change }}
+                  <span class="font-normal text-slate-600">
+                    ({{ item.previous_qty }} → {{ item.new_qty }})
+                  </span>
+                </span>
+                <span class="text-[11px] text-slate-500">
+                  {{ String(item.adjusted_at || item.created_at).replace('T', ' ').slice(0, 16) }}
+                </span>
+              </div>
+              <div class="mt-0.5 text-slate-700">{{ item.reason }}</div>
+              <div v-if="item.adjusted_by_user" class="mt-0.5 text-[11px] text-slate-500">
+                By {{ item.adjusted_by_user.name }}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div class="modal-foot">
