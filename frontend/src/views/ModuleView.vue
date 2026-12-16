@@ -1384,8 +1384,16 @@ watch(
           </div>
         </div>
 
-        <div class="field">
-          <label for="confirm-mechanic">Assign Mechanic (Optional)</label>
+        <div v-if="confirmModalRow.mechanic" class="field">
+          <label>Assigned Mechanic</label>
+          <div class="rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-800 flex items-center justify-between gap-2">
+            <span>{{ confirmModalRow.mechanic.full_name }} ({{ confirmModalRow.mechanic.position }})</span>
+            <span class="text-[11px] font-medium text-slate-500">Selected on booking</span>
+          </div>
+        </div>
+
+        <div v-else class="field">
+          <label for="confirm-mechanic">Assign Mechanic</label>
           <select id="confirm-mechanic" v-model="confirmMechanicId">
             <option value="">Assign later</option>
             <option v-for="emp in relationOptions['/employees'] || []" :key="emp.id" :value="emp.id">

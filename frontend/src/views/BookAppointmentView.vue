@@ -906,7 +906,7 @@ onMounted(async () => {
               </div>
 
               <div class="field mt-2">
-                <label for="appt-mechanic">Preferred Mechanic (Optional)</label>
+                <label for="appt-mechanic">Preferred Mechanic</label>
                 <select id="appt-mechanic" v-model="form.mechanic_id">
                   <option value="">Any available mechanic</option>
                   <optgroup v-if="availableMechanics.length" label="Available Mechanics">
