@@ -13,6 +13,7 @@ import {
   RotateCcw,
   CheckCircle2,
   MoreVertical,
+  Banknote,
   Send,
   X,
 } from 'lucide-vue-next'
@@ -45,6 +46,8 @@ const error = ref('')
 
 // Create / Edit modal state
 const modalOpen = ref(false)
+const modalTabOverride = ref(null)
+const modalTab = computed(() => modalTabOverride.value || activeTab.value)
 const editingId = ref(null)
 const saving = ref(false)
 const formError = ref('')
@@ -70,7 +73,7 @@ const stockHistory = ref([])
 const stockHistoryLoading = ref(false)
 
 const selectedPaymentInvoice = computed(() => {
-  if (!modalOpen.value || activeTab.value?.key !== 'payments' || !formState.invoice_id) return null
+  if (!modalOpen.value || modalTab.value?.key !== 'payments' || !formState.invoice_id) return null
   const list = relationOptions['/invoices'] || []
   return list.find((inv) => String(inv.id) === String(formState.invoice_id)) || null
 })
@@ -121,6 +124,20 @@ function canReverseRow(row) {
 
 function hasRowActionsMenu(row) {
   return canUpdateStatusAction.value || canEditRow() || canDeleteRow(row)
+}
+
+function canQuickPayRow(row) {
+  return (
+    Boolean(activeTab.value?.supportsQuickPay) &&
+    ['Unpaid', 'Partially Paid'].includes(row?.status) &&
+    Number(row?.balance_due ?? row?.total ?? 0) > 0 &&
+    hasRoleAccess(activeTab.value?.quickPayRoles)
+  )
+}
+
+function openReceiptModal(row) {
+  const field = activeTab.value?.receiptField
+  receiptInvoiceId.value = field ? row[field] : row.id
 }
 
 function closeRowMenu() {
@@ -252,9 +269,9 @@ async function fetchRecords(page = 1) {
   }
 }
 
-async function loadSelectOptions() {
+async function loadSelectOptions(targetTab = modalTab.value) {
   const endpoints = [
-    ...new Set(activeTab.value.fields.map((f) => f.optionEndpoint).filter(Boolean)),
+    ...new Set((targetTab?.fields || []).map((f) => f.optionEndpoint).filter(Boolean)),
   ]
   await Promise.all(
     endpoints.map(async (ep) => {
@@ -269,18 +286,24 @@ async function loadSelectOptions() {
 }
 
 function filteredOptions(field) {
-  const list = relationOptions[field.optionEndpoint] || []
-  if (!field.dependsOn) return list
-  const parentVal = formState[field.dependsOn]
-  if (!parentVal) return list
-  return list.filter((item) => String(item[field.dependsOn]) === String(parentVal))
+  let list = relationOptions[field.optionEndpoint] || []
+  if (field.dependsOn) {
+    const parentVal = formState[field.dependsOn]
+    if (parentVal) {
+      list = list.filter((item) => String(item[field.dependsOn]) === String(parentVal))
+    }
+  }
+  if (field.optionFilter) {
+    list = list.filter((item) => field.optionFilter(item))
+  }
+  return list
 }
 
-function syncCustomFieldControls() {
+function syncCustomFieldControls(targetTab = modalTab.value) {
   Object.keys(selectOptionState).forEach((k) => delete selectOptionState[k])
   Object.keys(customSelectInput).forEach((k) => delete customSelectInput[k])
 
-  for (const field of activeTab.value.fields) {
+  for (const field of targetTab?.fields || []) {
     if (field.type === 'select-or-custom') {
       const val = String(formState[field.name] ?? '')
       const allowed = (field.options || []).map((o) => o.value)
@@ -327,7 +350,7 @@ function onSelectOrCustomChange(field) {
   }
 
   if (field.name === 'make') {
-    const modelField = activeTab.value.fields.find((f) => f.type === 'vehicle-model')
+    const modelField = modalTab.value.fields.find((f) => f.type === 'vehicle-model')
     if (modelField) {
       const models = modelField.modelMap?.[formState.make] || []
       if (!models.length && formState.make) {
@@ -348,28 +371,60 @@ function onCustomTextInput(field) {
   }
 }
 
+function closeFormModal() {
+  modalOpen.value = false
+  modalTabOverride.value = null
+}
+
 async function openCreateModal() {
+  modalTabOverride.value = null
   editingId.value = null
   formError.value = ''
   fieldErrors.value = {}
 
   Object.keys(formState).forEach((k) => delete formState[k])
-  for (const field of activeTab.value.fields) {
+  for (const field of modalTab.value.fields) {
     formState[field.name] = field.default ?? ''
   }
-  syncCustomFieldControls()
+  syncCustomFieldControls(modalTab.value)
 
-  await loadSelectOptions()
+  await loadSelectOptions(modalTab.value)
+  modalOpen.value = true
+}
+
+async function openQuickPayModal(invoiceRow) {
+  const paymentsTab = moduleDef.value.tabs.find((t) => t.key === 'payments')
+  if (!paymentsTab) return
+
+  modalTabOverride.value = paymentsTab
+  editingId.value = null
+  formError.value = ''
+  fieldErrors.value = {}
+
+  Object.keys(formState).forEach((k) => delete formState[k])
+  for (const field of paymentsTab.fields) {
+    formState[field.name] = field.default ?? ''
+  }
+  syncCustomFieldControls(paymentsTab)
+
+  await loadSelectOptions(paymentsTab)
+  const invList = relationOptions['/invoices'] || []
+  if (!invList.some((item) => item.id === invoiceRow.id)) {
+    relationOptions['/invoices'] = [invoiceRow, ...invList]
+  }
+  formState.invoice_id = invoiceRow.id
+  formState.amount = Number(invoiceRow.balance_due ?? invoiceRow.total ?? 0)
   modalOpen.value = true
 }
 
 async function openEditModal(row) {
+  modalTabOverride.value = null
   editingId.value = row.id
   formError.value = ''
   fieldErrors.value = {}
 
   Object.keys(formState).forEach((k) => delete formState[k])
-  for (const field of activeTab.value.fields) {
+  for (const field of modalTab.value.fields) {
     if (field.createOnly) continue
     if (field.type === 'password') {
       formState[field.name] = ''
@@ -384,15 +439,15 @@ async function openEditModal(row) {
     }
     formState[field.name] = val ?? (field.default ?? '')
   }
-  syncCustomFieldControls()
+  syncCustomFieldControls(modalTab.value)
 
-  await loadSelectOptions()
+  await loadSelectOptions(modalTab.value)
   modalOpen.value = true
 }
 
 function buildPayload() {
   const payload = {}
-  for (const field of activeTab.value.fields) {
+  for (const field of modalTab.value.fields) {
     if (editingId.value && field.createOnly) continue
     const val = formState[field.name]
     if (field.type === 'password' && editingId.value && !val) continue
@@ -411,14 +466,22 @@ async function saveRecord() {
   saving.value = true
   formError.value = ''
   fieldErrors.value = {}
+  const targetTab = modalTab.value
+  const wasQuickPay = Boolean(modalTabOverride.value && targetTab.key === 'payments')
   try {
     const payload = buildPayload()
     if (editingId.value) {
-      await api.put(`${activeTab.value.endpoint}/${editingId.value}`, payload)
+      await api.put(`${targetTab.endpoint}/${editingId.value}`, payload)
     } else {
-      await api.post(activeTab.value.endpoint, payload)
+      await api.post(targetTab.endpoint, payload)
     }
-    modalOpen.value = false
+    closeFormModal()
+    if (wasQuickPay) {
+      confirmNotice.value = {
+        type: 'success',
+        text: `Payment of ${formatCurrency(payload.amount)} recorded for INV-${String(payload.invoice_id).padStart(4, '0')}.`,
+      }
+    }
     await fetchRecords(pagination.value.current_page)
   } catch (err) {
     formError.value = formatApiError(err, 'Unable to save record.')
@@ -643,7 +706,7 @@ watch(activeTabIndex, () => {
 watch(
   () => formState.invoice_id,
   (invoiceId) => {
-    if (!modalOpen.value || editingId.value || activeTab.value?.key !== 'payments' || !invoiceId) return
+    if (!modalOpen.value || editingId.value || modalTab.value?.key !== 'payments' || !invoiceId) return
     const inv = (relationOptions['/invoices'] || []).find(
       (item) => String(item.id) === String(invoiceId)
     )
@@ -817,10 +880,21 @@ watch(
                 </button>
 
                 <button
+                  v-if="canQuickPayRow(row)"
+                  type="button"
+                  class="icon-btn"
+                  style="border-color: #16a34a; color: #15803d; background: #f0fdf4;"
+                  @click="openQuickPayModal(row)"
+                >
+                  <Banknote class="w-3.5 h-3.5" />
+                  Pay Now
+                </button>
+
+                <button
                   v-if="activeTab.supportsReceipt"
                   type="button"
                   class="icon-btn"
-                  @click="receiptInvoiceId = row.id"
+                  @click="openReceiptModal(row)"
                 >
                   <Printer class="w-3.5 h-3.5" />
                   Receipt
@@ -890,11 +964,11 @@ watch(
   </article>
 
   <!-- Create / Edit Modal -->
-  <div v-if="modalOpen" class="modal-backdrop" @click.self="modalOpen = false">
+  <div v-if="modalOpen" class="modal-backdrop" @click.self="closeFormModal">
     <form class="modal-card" @submit.prevent="saveRecord">
       <div class="modal-head">
-        <h3>{{ editingId ? `Edit ${activeTab.label}` : activeTab.createLabel }}</h3>
-        <button type="button" class="icon-btn" @click="modalOpen = false">
+        <h3>{{ editingId ? `Edit ${modalTab.label}` : modalTab.createLabel }}</h3>
+        <button type="button" class="icon-btn" @click="closeFormModal">
           <X class="w-4 h-4" />
         </button>
       </div>
@@ -903,13 +977,13 @@ watch(
         <div v-if="formError" class="alert-banner">{{ formError }}</div>
 
         <div
-          v-if="editingId && activeTab.supportsLineItems"
+          v-if="editingId && modalTab.supportsLineItems"
           class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
         >
           Labor and parts totals are automatically calculated from <strong>Items / Invoice</strong>.
         </div>
 
-        <template v-for="field in activeTab.fields" :key="field.name">
+        <template v-for="field in modalTab.fields" :key="field.name">
           <div v-if="!(editingId && field.createOnly)" class="field">
             <label :for="field.name">{{ field.label }}</label>
 
@@ -1040,7 +1114,7 @@ watch(
       </div>
 
       <div class="modal-foot">
-        <button type="button" class="outline" @click="modalOpen = false">Cancel</button>
+        <button type="button" class="outline" @click="closeFormModal">Cancel</button>
         <button type="submit" class="primary" :disabled="saving">
           {{ saving ? 'Saving...' : 'Save' }}
         </button>

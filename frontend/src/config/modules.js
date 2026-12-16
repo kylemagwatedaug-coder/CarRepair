@@ -497,12 +497,24 @@ export const moduleDefinitions = {
         editRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
         deleteRoles: ['admin', 'manager'],
         supportsReceipt: true,
+        supportsQuickPay: true,
+        quickPayRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
         columns: [
           {
             key: 'id',
             label: 'Invoice',
             render: (row) => `INV-${String(row.id).padStart(4, '0')}`,
             subRender: (row) => row.repair_order?.customer?.full_name || '—',
+          },
+          {
+            key: 'repair_order_id',
+            label: 'Job & Vehicle',
+            render: (row) => {
+              const roCode = `RO-${String(row.repair_order_id).padStart(4, '0')}`
+              const v = row.repair_order?.vehicle
+              return v ? `${roCode} · ${v.make} ${v.model}` : roCode
+            },
+            subRender: (row) => row.repair_order?.vehicle?.plate_no || '',
           },
           { key: 'issued_at', label: 'Issued Date', format: formatDate },
           { key: 'subtotal', label: 'Subtotal', format: formatCurrency },
@@ -526,6 +538,7 @@ export const moduleDefinitions = {
             required: true,
             createOnly: true,
             optionEndpoint: '/repair-orders',
+            optionFilter: (item) => !item.invoice && item.status !== 'Cancelled',
             optionLabel: (item) =>
               `RO-${String(item.id).padStart(4, '0')} · ${item.customer?.full_name || ''} (${item.status})`,
           },
@@ -564,6 +577,8 @@ export const moduleDefinitions = {
         reverseRoles: ['admin', 'manager', 'cashier'],
         immutableRecords: true,
         supportsReversal: true,
+        supportsReceipt: true,
+        receiptField: 'invoice_id',
         columns: [
           {
             key: 'id',
@@ -593,6 +608,8 @@ export const moduleDefinitions = {
             type: 'select',
             required: true,
             optionEndpoint: '/invoices',
+            optionFilter: (item) =>
+              !['Paid', 'Void'].includes(item.status) && Number(item.balance_due ?? item.total) > 0,
             optionLabel: (item) => {
               const balance = item.balance_due ?? Math.max(0, Number(item.total || 0))
               return `INV-${String(item.id).padStart(4, '0')} · ${item.repair_order?.customer?.full_name || ''} (Total ${formatCurrency(item.total)} · Balance ${formatCurrency(balance)} · ${item.status})`
