@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Plus, Trash2, Receipt, X } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
-import { formatCurrency } from '@/config/modules'
+import { formatCurrency, formatInvoiceStatus } from '@/config/modules'
 
 const auth = useAuthStore()
 const canCreateInvoice = computed(() =>
@@ -386,7 +386,7 @@ watch(
             </div>
 
             <div v-if="order.invoice" class="badge good">
-              Invoiced: INV-{{ String(order.invoice.id).padStart(4, '0') }} ({{ order.invoice.status }})
+              Invoiced: INV-{{ String(order.invoice.id).padStart(4, '0') }} ({{ formatInvoiceStatus(order.invoice.status) }})
             </div>
             <div v-else-if="canCreateInvoice" class="tools">
               <label class="text-xs flex items-center gap-1">

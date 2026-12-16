@@ -25,6 +25,10 @@ export const REPAIR_STATUSES = [
   'Cancelled',
 ]
 
+export function formatInvoiceStatus(status) {
+  return status === 'Partially Paid' ? 'Partial' : (status || '—')
+}
+
 export const INVOICE_STATUSES = ['Unpaid', 'Partially Paid', 'Paid', 'Void']
 export const PAYMENT_METHODS = ['Cash', 'GCash', 'Card', 'Bank Transfer']
 export const USER_ROLES = [
@@ -53,7 +57,12 @@ export const moduleDefinitions = {
           { key: 'position', label: 'Position' },
           { key: 'phone', label: 'Phone' },
           { key: 'hire_date', label: 'Hire Date', format: formatDate },
-          { key: 'status', label: 'Status', badge: true },
+          {
+            key: 'status',
+            label: 'Status',
+            badge: true,
+            render: (row) => formatInvoiceStatus(row.status),
+          },
         ],
         fields: [
           { name: 'full_name', label: 'Full Name', type: 'text', required: true },
@@ -260,7 +269,12 @@ export const moduleDefinitions = {
             render: (row) =>
               formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
           },
-          { key: 'status', label: 'Status', badge: true },
+          {
+            key: 'status',
+            label: 'Status',
+            badge: true,
+            render: (row) => formatInvoiceStatus(row.status),
+          },
         ],
         fields: [
           {
@@ -356,7 +370,12 @@ export const moduleDefinitions = {
             render: (row) =>
               formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
           },
-          { key: 'status', label: 'Status', badge: true },
+          {
+            key: 'status',
+            label: 'Status',
+            badge: true,
+            render: (row) => formatInvoiceStatus(row.status),
+          },
         ],
         fields: [
           {
@@ -499,7 +518,7 @@ export const moduleDefinitions = {
         supportsReceipt: true,
         supportsQuickPay: true,
         quickPayRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
-        statusFilters: ['All', 'Unpaid', 'Partially Paid', 'Paid', 'Void'],
+        statusFilters: ['All', 'Unpaid', 'Partial', 'Paid', 'Void'],
         searchPlaceholder: 'Search customer, plate, INV-0001...',
         columns: [
           {
@@ -530,7 +549,12 @@ export const moduleDefinitions = {
                 ? 'Voided'
                 : `Balance: ${formatCurrency(row.balance_due ?? row.total)}`,
           },
-          { key: 'status', label: 'Status', badge: true },
+          {
+            key: 'status',
+            label: 'Status',
+            badge: true,
+            render: (row) => formatInvoiceStatus(row.status),
+          },
         ],
         fields: [
           {
@@ -577,7 +601,7 @@ export const moduleDefinitions = {
             required: true,
             default: 'Unpaid',
             createOptions: [{ value: 'Unpaid', label: 'Unpaid (use Pay Now after saving to collect payment)' }],
-            options: INVOICE_STATUSES.map((s) => ({ value: s, label: s })),
+            options: INVOICE_STATUSES.map((s) => ({ value: s, label: formatInvoiceStatus(s) })),
           },
         ],
       },
@@ -627,7 +651,7 @@ export const moduleDefinitions = {
               !['Paid', 'Void'].includes(item.status) && Number(item.balance_due ?? item.total) > 0,
             optionLabel: (item) => {
               const balance = item.balance_due ?? Math.max(0, Number(item.total || 0))
-              return `INV-${String(item.id).padStart(4, '0')} · ${item.repair_order?.customer?.full_name || ''} (Total ${formatCurrency(item.total)} · Balance ${formatCurrency(balance)} · ${item.status})`
+              return `INV-${String(item.id).padStart(4, '0')} · ${item.repair_order?.customer?.full_name || ''} (Total ${formatCurrency(item.total)} · Balance ${formatCurrency(balance)} · ${formatInvoiceStatus(item.status)})`
             },
           },
           {

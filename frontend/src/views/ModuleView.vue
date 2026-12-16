@@ -268,7 +268,7 @@ function cellSubText(row, col) {
 
 function badgeClass(value) {
   if (['Active', 'Paid', 'Completed', 'Confirmed', 'Posted', 'Recorded', 'admin'].includes(value)) return 'good'
-  if (['Pending', 'Waiting Approval', 'Partially Paid', 'manager', 'service_advisor'].includes(value))
+  if (['Pending', 'Waiting Approval', 'Partial', 'Partially Paid', 'manager', 'service_advisor'].includes(value))
     return 'warn'
   if (['Quality Check', 'Ready for Pickup', 'cashier', 'mechanic'].includes(value)) return 'blue'
   if (['Inactive', 'Cancelled', 'Void', 'Reversed'].includes(value)) return 'muted'
@@ -1474,7 +1474,7 @@ watch(
               <span>
                 Status after save:
                 <strong>
-                  {{ Number(confirmPaymentAmount || 0) >= confirmOrderTotal ? 'Paid' : 'Partially Paid' }}
+                  {{ Number(confirmPaymentAmount || 0) >= confirmOrderTotal ? 'Paid' : 'Partial' }}
                 </strong>
               </span>
               <span>

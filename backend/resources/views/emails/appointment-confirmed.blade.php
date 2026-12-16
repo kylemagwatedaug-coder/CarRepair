@@ -64,7 +64,7 @@
         </tr>
         @if($repairOrder->invoice && $repairOrder->invoice->netPaidAmount() > 0)
           <tr>
-            <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Amount Paid ({{ $repairOrder->invoice->status }})</td>
+            <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Amount Paid ({{ $repairOrder->invoice->status === 'Partially Paid' ? 'Partial' : $repairOrder->invoice->status }})</td>
             <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;color:#15803d;">
               PHP {{ number_format((float) $repairOrder->invoice->netPaidAmount(), 2) }}
             </td>

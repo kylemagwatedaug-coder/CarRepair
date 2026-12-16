@@ -784,6 +784,11 @@ class CarRepairApiTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $partialInvoiceId);
 
+        $this->getJson('/api/invoices?status=Partial')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $partialInvoiceId);
+
         $this->getJson('/api/invoices?search=Miguel')
             ->assertOk()
             ->assertJsonCount(1, 'data')

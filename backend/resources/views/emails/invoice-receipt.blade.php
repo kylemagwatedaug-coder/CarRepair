@@ -24,7 +24,7 @@
         <tr>
           <td style="padding:7px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Issued Date &amp; Status</td>
           <td style="padding:7px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">
-            {{ $invoice->issued_at?->format('M d, Y') ?? '—' }} · {{ $invoice->status }}
+            {{ $invoice->issued_at?->format('M d, Y') ?? '—' }} · {{ $invoice->status === 'Partially Paid' ? 'Partial' : $invoice->status }}
           </td>
         </tr>
         <tr>

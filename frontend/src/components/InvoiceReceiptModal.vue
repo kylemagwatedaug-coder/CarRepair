@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Printer, Send, Wrench, X } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
-import { formatCurrency, formatDate } from '@/config/modules'
+import { formatCurrency, formatDate, formatInvoiceStatus } from '@/config/modules'
 
 const props = defineProps({
   invoiceId: {
@@ -163,7 +163,7 @@ watch(
             <div class="text-right">
               <div class="text-sm font-extrabold">INV-{{ String(invoice.id).padStart(4, '0') }}</div>
               <small class="block text-slate-500">Issued: {{ formatDate(invoice.issued_at) }}</small>
-              <span class="badge mt-1 inline-block">{{ invoice.status }}</span>
+              <span class="badge mt-1 inline-block">{{ formatInvoiceStatus(invoice.status) }}</span>
             </div>
           </div>
 

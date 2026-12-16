@@ -28,8 +28,14 @@ class InvoiceController extends ApiController
             'payments.reversal',
         ]);
 
-        if ($request->filled('status') && in_array($request->string('status')->toString(), Invoice::STATUSES, true)) {
-            $query->where('status', $request->string('status')->toString());
+        if ($request->filled('status')) {
+            $status = $request->string('status')->toString();
+            if ($status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            if (in_array($status, Invoice::STATUSES, true)) {
+                $query->where('status', $status);
+            }
         }
 
         if ($request->filled('search')) {
