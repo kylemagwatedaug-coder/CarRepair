@@ -881,7 +881,7 @@ onMounted(() => {
 
             <button type="submit" class="portal-gold-btn portal-submit-btn" :disabled="submitting">
               <Calendar class="w-4 h-4" />
-              {{ submitting ? 'Confirming Appointment...' : 'Confirm Appointment' }}
+              {{ submitting ? 'Submitting Booking...' : 'Submit Appointment' }}
               <ArrowRight class="w-4 h-4" />
             </button>
           </form>

@@ -70,8 +70,14 @@ class InvoiceController extends ApiController
         Gate::authorize('create', Invoice::class);
 
         $data = $request->validated();
+        $order = RepairOrder::findOrFail($data['repair_order_id']);
+        if ($order->status === 'Cancelled') {
+            throw ValidationException::withMessages([
+                'repair_order_id' => ['Cannot create an invoice for a cancelled repair order.'],
+            ]);
+        }
+
         if (! isset($data['subtotal'])) {
-            $order = RepairOrder::findOrFail($data['repair_order_id']);
             $data['subtotal'] = (float) $order->labor_total + (float) $order->parts_total;
         }
 

@@ -10,6 +10,12 @@ import {
   CalendarDays,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const canViewSales = computed(() =>
+  ['admin', 'manager', 'cashier'].includes(auth.user?.role)
+)
 
 const loading = ref(true)
 const error = ref('')
@@ -43,7 +49,9 @@ const statCards = computed(() => [
   ['Active Repair Orders', String(dashboard.value.open_repairs), 'Open & in-progress jobs', Wrench],
   ['Completed Repairs', String(dashboard.value.completed_repairs), 'Closed repair orders', CheckCircle2],
   ['Registered Customers', String(dashboard.value.customers), 'Active customer profiles', Users],
-  ['Total Collected Sales', formatCurrency(dashboard.value.sales_total), 'Posted invoice payments', Wallet],
+  canViewSales.value
+    ? ['Total Collected Sales', formatCurrency(dashboard.value.sales_total), 'Recorded payments (net of reversals)', Wallet]
+    : ['Low-Stock Parts', String(dashboard.value.low_stock), 'Parts at or below reorder level', AlertTriangle],
 ])
 
 async function loadDashboard() {

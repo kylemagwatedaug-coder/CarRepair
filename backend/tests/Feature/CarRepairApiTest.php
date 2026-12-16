@@ -848,4 +848,62 @@ class CarRepairApiTest extends TestCase
             return $mail->hasTo('angela.reyes@example.test') && $mail->invoice->id === $invoice->id;
         });
     }
+
+    public function test_cancelling_repair_order_restores_part_stock_and_blocks_invoicing(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Sanctum::actingAs($admin);
+
+        $customer = Customer::create(['full_name' => 'Cancel Test', 'email' => 'cancel@example.test']);
+        $vehicle = Vehicle::create([
+            'customer_id' => $customer->id,
+            'plate_no' => 'CAN-777',
+            'make' => 'Honda',
+            'model' => 'City',
+        ]);
+        $part = Part::create([
+            'sku' => 'BELT-01',
+            'name' => 'Drive Belt',
+            'stock_qty' => 10,
+            'reorder_level' => 2,
+            'unit_cost' => 400,
+            'unit_price' => 650,
+        ]);
+
+        $orderRes = $this->postJson('/api/repair-orders', [
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'status' => 'Pending',
+            'parts' => [['part_id' => $part->id, 'quantity' => 3]],
+        ])->assertStatus(201);
+
+        $orderId = $orderRes->json('data.id');
+        $this->assertSame(7, $part->fresh()->stock_qty);
+
+        // Changing status to Confirmed via /status sends confirmation email and sets confirmed_at
+        Mail::fake();
+        config(['mail.default' => 'smtp', 'queue.default' => 'sync']);
+
+        $this->patchJson("/api/repair-orders/{$orderId}/status", ['status' => 'Confirmed'])
+            ->assertOk()
+            ->assertJsonPath('email.status', 'sent');
+
+        $this->assertNotNull(RepairOrder::find($orderId)?->confirmed_at);
+        Mail::assertQueued(AppointmentConfirmedMail::class);
+
+        // Cancelling restores attached stock and prevents invoicing
+        $this->patchJson("/api/repair-orders/{$orderId}/status", ['status' => 'Cancelled'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'Cancelled')
+            ->assertJsonPath('data.parts_total', '0.00');
+
+        $this->assertSame(10, $part->fresh()->stock_qty);
+
+        $this->postJson('/api/invoices', [
+            'repair_order_id' => $orderId,
+            'issued_at' => '2026-12-16',
+            'tax' => 0,
+            'status' => 'Unpaid',
+        ])->assertStatus(422);
+    }
 }

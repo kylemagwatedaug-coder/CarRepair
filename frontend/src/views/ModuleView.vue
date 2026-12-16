@@ -257,7 +257,10 @@ function canConfirmRow(row) {
   if (activeTab.value.canConfirmRoles && !activeTab.value.canConfirmRoles.includes(auth.user?.role)) {
     return false
   }
-  return row.status === 'Pending' || (row.status === 'Confirmed' && row.email_status === 'failed')
+  return (
+    row.status === 'Pending' ||
+    (row.status === 'Confirmed' && ['failed', 'logged', 'queued'].includes(row.email_status))
+  )
 }
 
 function buildDefaultEmailNote(row) {

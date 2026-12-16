@@ -86,20 +86,29 @@ class RepairOrderController extends ApiController
         $this->ensureVehicleBelongsToCustomer($vehicleId, $customerId);
 
         $previousStatus = $repairOrder->status;
-        $updated = DB::transaction(function () use ($repairOrder, $data) {
+        $updated = DB::transaction(function () use ($repairOrder, $data, $previousStatus) {
             $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
-            if (($fields['status'] ?? null) === 'Completed' && ! $repairOrder->closed_at) {
+            $nextStatus = $fields['status'] ?? $previousStatus;
+
+            if ($nextStatus === 'Confirmed' && ! $repairOrder->confirmed_at) {
+                $fields['confirmed_at'] = now();
+            }
+            if ($nextStatus === 'Completed' && ! $repairOrder->closed_at) {
                 $fields['closed_at'] = now();
             }
 
             $repairOrder->update($fields);
-            $this->syncLineItems($repairOrder, $data);
+
+            if ($nextStatus === 'Cancelled' && $previousStatus !== 'Cancelled') {
+                $this->restoreAttachedParts($repairOrder, true);
+            } else {
+                $this->syncLineItems($repairOrder, $data);
+            }
 
             return $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
         });
 
-        if ($updated->status !== $previousStatus && in_array($updated->status, ['Ready for Pickup', 'Completed'], true)) {
-            $this->sendOrderEmail($updated, new RepairStatusUpdatedMail($updated));
+        if ($this->notifyStatusTransition($updated, $previousStatus)) {
             $updated->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
         }
 
@@ -113,16 +122,22 @@ class RepairOrderController extends ApiController
         $previousStatus = $repairOrder->status;
         $status = $request->validated('status');
 
-        $repairOrder->update([
-            'status' => $status,
-            'closed_at' => $status === 'Completed' ? ($repairOrder->closed_at ?? now()) : $repairOrder->closed_at,
-        ]);
+        DB::transaction(function () use ($repairOrder, $status, $previousStatus) {
+            $repairOrder->update([
+                'status' => $status,
+                'confirmed_at' => $status === 'Confirmed' ? ($repairOrder->confirmed_at ?? now()) : $repairOrder->confirmed_at,
+                'closed_at' => $status === 'Completed' ? ($repairOrder->closed_at ?? now()) : $repairOrder->closed_at,
+            ]);
+
+            if ($status === 'Cancelled' && $previousStatus !== 'Cancelled') {
+                $this->restoreAttachedParts($repairOrder, true);
+            }
+        });
 
         $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
 
-        $emailResult = null;
-        if ($status !== $previousStatus && in_array($status, ['Ready for Pickup', 'Completed'], true)) {
-            $emailResult = $this->sendOrderEmail($repairOrder, new RepairStatusUpdatedMail($repairOrder));
+        $emailResult = $this->notifyStatusTransition($repairOrder, $previousStatus);
+        if ($emailResult !== null) {
             $repairOrder->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
         }
 
@@ -217,18 +232,48 @@ class RepairOrderController extends ApiController
         }
 
         DB::transaction(function () use ($repairOrder) {
-            $attachedParts = $repairOrder->parts()->get();
-            foreach ($attachedParts as $attached) {
-                $locked = Part::whereKey($attached->id)->lockForUpdate()->first();
-                if ($locked) {
-                    $locked->increment('stock_qty', (int) $attached->pivot->quantity);
-                }
-            }
-
+            $this->restoreAttachedParts($repairOrder);
             $repairOrder->delete();
         });
 
         return response()->json(['message' => 'Repair order deleted']);
+    }
+
+    private function notifyStatusTransition(RepairOrder $order, string $previousStatus): ?array
+    {
+        if ($order->status === $previousStatus) {
+            return null;
+        }
+
+        if ($order->status === 'Confirmed') {
+            return $this->sendOrderEmail($order, new AppointmentConfirmedMail($order));
+        }
+
+        if (in_array($order->status, ['Ready for Pickup', 'Completed'], true)) {
+            return $this->sendOrderEmail($order, new RepairStatusUpdatedMail($order));
+        }
+
+        return null;
+    }
+
+    private function restoreAttachedParts(RepairOrder $repairOrder, bool $detach = false): void
+    {
+        $attachedParts = $repairOrder->parts()->get();
+        if ($attachedParts->isEmpty()) {
+            return;
+        }
+
+        foreach ($attachedParts as $attached) {
+            $locked = Part::whereKey($attached->id)->lockForUpdate()->first();
+            if ($locked) {
+                $locked->increment('stock_qty', (int) $attached->pivot->quantity);
+            }
+        }
+
+        if ($detach) {
+            $repairOrder->parts()->detach();
+            $repairOrder->update(['parts_total' => 0]);
+        }
     }
 
     private function ensureVehicleBelongsToCustomer(int|string $vehicleId, int|string $customerId): void
