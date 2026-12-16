@@ -460,7 +460,7 @@ class CarRepairApiTest extends TestCase
             ->assertJsonPath('email.recipient', 'carlo@gmail.com')
             ->assertJsonPath('email.status', 'sent');
 
-        Mail::assertSent(AppointmentConfirmedMail::class, function (AppointmentConfirmedMail $mail) use ($orderId) {
+        Mail::assertQueued(AppointmentConfirmedMail::class, function (AppointmentConfirmedMail $mail) use ($orderId) {
             return $mail->hasTo('carlo@gmail.com')
                 && $mail->repairOrder->id === $orderId
                 && $mail->customMessage === 'See you at Bay 1!';
@@ -584,7 +584,7 @@ class CarRepairApiTest extends TestCase
         ])->assertStatus(201)
             ->assertJsonPath('email.status', 'sent');
 
-        Mail::assertSent(AppointmentBookedMail::class, function (AppointmentBookedMail $mail) {
+        Mail::assertQueued(AppointmentBookedMail::class, function (AppointmentBookedMail $mail) {
             return $mail->hasTo('liza@example.test');
         });
 
@@ -653,7 +653,7 @@ class CarRepairApiTest extends TestCase
             ->assertJsonPath('data.status', 'Ready for Pickup')
             ->assertJsonPath('email.status', 'sent');
 
-        Mail::assertSent(RepairStatusUpdatedMail::class, function (RepairStatusUpdatedMail $mail) use ($orderId) {
+        Mail::assertQueued(RepairStatusUpdatedMail::class, function (RepairStatusUpdatedMail $mail) use ($orderId) {
             return $mail->hasTo('liza@example.test') && $mail->repairOrder->id === $orderId;
         });
 
@@ -695,5 +695,48 @@ class CarRepairApiTest extends TestCase
         $this->assertSame('Ramon Dela Cruz', $res->json('mechanic_productivity.0.name'));
         $this->assertSame(1, $res->json('mechanic_productivity.0.completed_jobs'));
         $this->assertSame(1, $res->json('mechanic_productivity.0.active_jobs'));
+    }
+
+    public function test_sales_and_analytics_reports_restricted_by_role_and_queue_status(): void
+    {
+        $mechanic = User::factory()->create(['role' => 'mechanic', 'is_active' => true]);
+        $cashier = User::factory()->create(['role' => 'cashier', 'is_active' => true]);
+
+        Sanctum::actingAs($mechanic);
+        $this->getJson('/api/reports/sales')->assertStatus(403);
+        $this->getJson('/api/reports/analytics')->assertStatus(403);
+        $this->getJson('/api/reports/repairs')->assertOk();
+        $this->getJson('/api/reports/inventory')->assertOk();
+
+        Sanctum::actingAs($cashier);
+        $this->getJson('/api/reports/sales')->assertOk();
+        $this->getJson('/api/reports/analytics')->assertOk();
+
+        // When queue driver is database, mailables return 'queued' status
+        Mail::fake();
+        config(['mail.default' => 'smtp', 'queue.default' => 'database']);
+
+        $customer = Customer::create(['full_name' => 'Queue Test', 'email' => 'queue@example.test']);
+        $vehicle = Vehicle::create([
+            'customer_id' => $customer->id,
+            'plate_no' => 'QUE-111',
+            'make' => 'Toyota',
+            'model' => 'Vios',
+        ]);
+        $order = RepairOrder::create([
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'status' => 'Pending',
+        ]);
+
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Sanctum::actingAs($admin);
+
+        $this->postJson("/api/repair-orders/{$order->id}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.email_status', 'queued')
+            ->assertJsonPath('email.status', 'queued');
+
+        Mail::assertQueued(AppointmentConfirmedMail::class);
     }
 }

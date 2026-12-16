@@ -34,6 +34,12 @@ class ReportController extends Controller
 
     public function sales(Request $request): JsonResponse
     {
+        abort_unless(
+            $request->user()?->hasRole('admin', 'manager', 'cashier'),
+            403,
+            'Only admins, managers, and cashiers can view sales reports.'
+        );
+
         $from = ($request->date('from') ?? now()->startOfMonth())->toDateString();
         $to = ($request->date('to') ?? now())->toDateString();
 
@@ -73,6 +79,12 @@ class ReportController extends Controller
 
     public function analytics(Request $request): JsonResponse
     {
+        abort_unless(
+            $request->user()?->hasRole('admin', 'manager', 'cashier'),
+            403,
+            'Only admins, managers, and cashiers can view revenue analytics.'
+        );
+
         $fromDate = Carbon::parse($request->date('from') ?? now()->startOfMonth())->startOfDay();
         $toDate = Carbon::parse($request->date('to') ?? now())->startOfDay();
 

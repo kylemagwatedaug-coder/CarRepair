@@ -368,7 +368,8 @@ class PublicAppointmentController extends Controller
 
         try {
             Mail::to($email)->send(new AppointmentBookedMail($order));
-            $status = $mailer === 'log' ? 'logged' : 'sent';
+            $isQueued = config('queue.default', 'sync') !== 'sync';
+            $status = $mailer === 'log' ? 'logged' : ($isQueued ? 'queued' : 'sent');
             $result['status'] = $status;
             $order->update([
                 'email_status' => $status,

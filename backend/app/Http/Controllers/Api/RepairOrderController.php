@@ -191,7 +191,8 @@ class RepairOrderController extends ApiController
 
         try {
             Mail::to($email)->send($mailable);
-            $emailStatus = $mailer === 'log' ? 'logged' : 'sent';
+            $isQueued = config('queue.default', 'sync') !== 'sync';
+            $emailStatus = $mailer === 'log' ? 'logged' : ($isQueued ? 'queued' : 'sent');
             $emailResult['status'] = $emailStatus;
             $repairOrder->update([
                 'email_status' => $emailStatus,

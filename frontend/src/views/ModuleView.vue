@@ -83,9 +83,45 @@ const reverseReason = ref('')
 // Row 3-dots action menu
 const openMenuRow = ref(null)
 const menuPosition = ref({ top: 0, left: 0, openUp: false })
-const hasMoreMenu = computed(() =>
-  Boolean(activeTab.value?.supportsStatusUpdate || !activeTab.value?.immutableRecords)
+
+function hasRoleAccess(roles) {
+  if (!roles || !roles.length) return true
+  return roles.includes(auth.user?.role)
+}
+
+const canCreate = computed(() => hasRoleAccess(activeTab.value?.createRoles))
+const canEditLineItems = computed(
+  () => Boolean(activeTab.value?.supportsLineItems) && hasRoleAccess(activeTab.value?.editRoles)
 )
+const canUpdateStatusAction = computed(
+  () => Boolean(activeTab.value?.supportsStatusUpdate) && hasRoleAccess(activeTab.value?.statusRoles)
+)
+const canAdjustStockAction = computed(
+  () => Boolean(activeTab.value?.supportsStockAdjust) && hasRoleAccess(activeTab.value?.stockRoles)
+)
+
+function canEditRow() {
+  return !activeTab.value?.immutableRecords && hasRoleAccess(activeTab.value?.editRoles)
+}
+
+function canDeleteRow(row) {
+  if (activeTab.value?.immutableRecords) return false
+  if (!hasRoleAccess(activeTab.value?.deleteRoles)) return false
+  if (activeTab.value?.key === 'users' && row?.id === auth.user?.id) return false
+  return true
+}
+
+function canReverseRow(row) {
+  return (
+    Boolean(activeTab.value?.supportsReversal) &&
+    !row?.reversal &&
+    hasRoleAccess(activeTab.value?.reverseRoles)
+  )
+}
+
+function hasRowActionsMenu(row) {
+  return canUpdateStatusAction.value || canEditRow() || canDeleteRow(row)
+}
 
 function closeRowMenu() {
   openMenuRow.value = null
@@ -423,6 +459,11 @@ async function saveStatus() {
         type: 'success',
         text: `${orderCode} marked as ${statusValue.value} and email sent to ${data.email.recipient}.`,
       }
+    } else if (data.email?.status === 'queued') {
+      confirmNotice.value = {
+        type: 'success',
+        text: `${orderCode} marked as ${statusValue.value}. Notification email queued for ${data.email.recipient}.`,
+      }
     } else if (data.email?.status === 'logged') {
       confirmNotice.value = {
         type: 'info',
@@ -473,6 +514,11 @@ async function saveConfirmAndEmail() {
       confirmNotice.value = {
         type: 'success',
         text: `${orderCode} confirmed and confirmation email sent to ${email.recipient || confirmModalRow.value.customer?.email}.`,
+      }
+    } else if (email.status === 'queued') {
+      confirmNotice.value = {
+        type: 'success',
+        text: `${orderCode} confirmed. Confirmation email queued for ${email.recipient || confirmModalRow.value.customer?.email}.`,
       }
     } else if (email.status === 'logged') {
       confirmNotice.value = {
@@ -616,7 +662,7 @@ watch(
       <p>{{ moduleDef.desc }}</p>
     </div>
 
-    <button type="button" class="primary" @click="openCreateModal">
+    <button v-if="canCreate" type="button" class="primary" @click="openCreateModal">
       <Plus />
       {{ activeTab.createLabel }}
     </button>
@@ -751,7 +797,7 @@ watch(
                 </button>
 
                 <button
-                  v-if="activeTab.supportsLineItems"
+                  v-if="canEditLineItems"
                   type="button"
                   class="icon-btn"
                   @click="lineItemsOrderId = row.id"
@@ -761,7 +807,7 @@ watch(
                 </button>
 
                 <button
-                  v-if="activeTab.supportsStockAdjust"
+                  v-if="canAdjustStockAction"
                   type="button"
                   class="icon-btn"
                   @click="openStockModal(row)"
@@ -781,7 +827,7 @@ watch(
                 </button>
 
                 <button
-                  v-if="activeTab.supportsReversal && !row.reversal"
+                  v-if="canReverseRow(row)"
                   type="button"
                   class="icon-btn danger"
                   @click="openReverseModal(row)"
@@ -791,12 +837,12 @@ watch(
                 </button>
 
                 <button
-                  v-if="hasMoreMenu"
+                  v-if="hasRowActionsMenu(row)"
                   type="button"
                   class="icon-btn"
                   style="padding: 5px 6px;"
                   aria-label="More actions"
-                  title="Status, Edit, Delete"
+                  title="Actions"
                   @click.stop="toggleRowMenu(row, $event)"
                 >
                   <MoreVertical class="w-4 h-4" />
@@ -1203,7 +1249,7 @@ watch(
       @click.stop
     >
       <button
-        v-if="activeTab.supportsStatusUpdate"
+        v-if="canUpdateStatusAction"
         type="button"
         class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
         @click="handleMenuAction('status')"
@@ -1213,7 +1259,7 @@ watch(
       </button>
 
       <button
-        v-if="!activeTab.immutableRecords"
+        v-if="canEditRow()"
         type="button"
         class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
         @click="handleMenuAction('edit')"
@@ -1223,7 +1269,7 @@ watch(
       </button>
 
       <button
-        v-if="!activeTab.immutableRecords"
+        v-if="canDeleteRow(openMenuRow)"
         type="button"
         class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50"
         @click="handleMenuAction('delete')"

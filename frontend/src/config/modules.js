@@ -45,6 +45,9 @@ export const moduleDefinitions = {
         label: 'Employees',
         endpoint: '/employees',
         createLabel: 'Add employee',
+        createRoles: ['admin', 'manager'],
+        editRoles: ['admin', 'manager'],
+        deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'full_name', label: 'Employee', subKey: 'email' },
           { key: 'position', label: 'Position' },
@@ -77,6 +80,9 @@ export const moduleDefinitions = {
         endpoint: '/users',
         createLabel: 'Create user account',
         allowedRoles: ['admin', 'manager'],
+        createRoles: ['admin', 'manager'],
+        editRoles: ['admin', 'manager'],
+        deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'name', label: 'Account Name', subKey: 'email' },
           { key: 'role', label: 'Role', badge: true },
@@ -125,6 +131,9 @@ export const moduleDefinitions = {
         label: 'Customers',
         endpoint: '/customers',
         createLabel: 'Add customer',
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'full_name', label: 'Customer', subKey: 'email' },
           { key: 'phone', label: 'Phone' },
@@ -143,6 +152,9 @@ export const moduleDefinitions = {
         label: 'Vehicles',
         endpoint: '/vehicles',
         createLabel: 'Add vehicle',
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'plate_no', label: 'Plate Number', subKey: 'vin' },
           {
@@ -193,6 +205,10 @@ export const moduleDefinitions = {
         label: 'Repair Orders',
         endpoint: '/repair-orders',
         createLabel: 'New repair order',
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'mechanic', 'staff'],
+        statusRoles: ['admin', 'manager', 'service_advisor', 'mechanic', 'staff'],
+        deleteRoles: ['admin', 'manager'],
         supportsStatusUpdate: true,
         supportsConfirmEmail: true,
         canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
@@ -290,6 +306,10 @@ export const moduleDefinitions = {
         label: 'Customer Appointments',
         endpoint: '/repair-orders?appointments_only=1',
         createLabel: 'New repair order',
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'mechanic', 'staff'],
+        statusRoles: ['admin', 'manager', 'service_advisor', 'mechanic', 'staff'],
+        deleteRoles: ['admin', 'manager'],
         supportsStatusUpdate: true,
         supportsConfirmEmail: true,
         canConfirmRoles: ['admin', 'manager', 'service_advisor', 'staff'],
@@ -382,6 +402,9 @@ export const moduleDefinitions = {
         label: 'Service Catalog',
         endpoint: '/services',
         createLabel: 'Add service',
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'name', label: 'Service Name', subKey: 'description' },
           { key: 'labor_hours', label: 'Labor Hours' },
@@ -411,6 +434,10 @@ export const moduleDefinitions = {
         label: 'Spare Parts',
         endpoint: '/parts',
         createLabel: 'Add spare part',
+        createRoles: ['admin', 'manager', 'service_advisor', 'inventory'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'inventory'],
+        stockRoles: ['admin', 'manager', 'service_advisor', 'inventory'],
+        deleteRoles: ['admin', 'manager'],
         supportsStockAdjust: true,
         columns: [
           { key: 'name', label: 'Part', subKey: 'sku' },
@@ -440,6 +467,9 @@ export const moduleDefinitions = {
         label: 'Suppliers',
         endpoint: '/suppliers',
         createLabel: 'Add supplier',
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'name', label: 'Supplier', subKey: 'email' },
           { key: 'contact_no', label: 'Contact Number' },
@@ -463,6 +493,9 @@ export const moduleDefinitions = {
         label: 'Invoices',
         endpoint: '/invoices',
         createLabel: 'Create invoice',
+        createRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        editRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        deleteRoles: ['admin', 'manager'],
         supportsReceipt: true,
         columns: [
           {
@@ -527,6 +560,8 @@ export const moduleDefinitions = {
         label: 'Payments',
         endpoint: '/payments',
         createLabel: 'Record payment',
+        createRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        reverseRoles: ['admin', 'manager', 'cashier'],
         immutableRecords: true,
         supportsReversal: true,
         columns: [

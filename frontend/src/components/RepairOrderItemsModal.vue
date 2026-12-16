@@ -2,7 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { Plus, Trash2, Receipt, X } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
 import { formatCurrency } from '@/config/modules'
+
+const auth = useAuthStore()
+const canCreateInvoice = computed(() =>
+  ['admin', 'manager', 'cashier', 'service_advisor'].includes(auth.user?.role)
+)
 
 const props = defineProps({
   orderId: {
@@ -356,7 +362,7 @@ watch(
             <div v-if="order.invoice" class="badge good">
               Invoiced: INV-{{ String(order.invoice.id).padStart(4, '0') }} ({{ order.invoice.status }})
             </div>
-            <div v-else class="tools">
+            <div v-else-if="canCreateInvoice" class="tools">
               <label class="text-xs flex items-center gap-1">
                 Tax:
                 <input v-model.number="invoiceTax" type="number" step="0.01" min="0" class="mini-input" />

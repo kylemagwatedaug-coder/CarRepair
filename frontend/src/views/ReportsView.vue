@@ -2,9 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { Download, TrendingUp, Wrench, UserCheck } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, formatDate, REPAIR_STATUSES } from '@/config/modules'
 
-const activeTab = ref('analytics')
+const auth = useAuthStore()
+const canViewSales = computed(() =>
+  ['admin', 'manager', 'cashier'].includes(auth.user?.role)
+)
+const activeTab = ref(canViewSales.value ? 'analytics' : 'repairs')
 const loading = ref(false)
 const error = ref('')
 
@@ -102,17 +107,24 @@ async function loadReports() {
   loading.value = true
   error.value = ''
   try {
-    const [analyticsRes, salesRes, repairsRes, inventoryRes] = await Promise.all([
-      api.get('/reports/analytics', { params: { from: fromDate.value, to: toDate.value } }),
-      api.get('/reports/sales', { params: { from: fromDate.value, to: toDate.value } }),
+    const requests = [
       api.get('/reports/repairs', { params: { status: statusFilter.value || undefined } }),
       api.get('/reports/inventory'),
-    ])
+    ]
 
-    analyticsReport.value = analyticsRes.data
-    salesReport.value = salesRes.data
+    if (canViewSales.value) {
+      requests.push(
+        api.get('/reports/analytics', { params: { from: fromDate.value, to: toDate.value } }),
+        api.get('/reports/sales', { params: { from: fromDate.value, to: toDate.value } })
+      )
+    }
+
+    const [repairsRes, inventoryRes, analyticsRes, salesRes] = await Promise.all(requests)
+
     repairsReport.value = repairsRes.data
     inventoryReport.value = inventoryRes.data
+    if (analyticsRes) analyticsReport.value = analyticsRes.data
+    if (salesRes) salesReport.value = salesRes.data
   } catch (err) {
     error.value = formatApiError(err, 'Unable to load reports.')
   } finally {
@@ -190,6 +202,7 @@ onMounted(loadReports)
 
   <div class="tabs">
     <button
+      v-if="canViewSales"
       type="button"
       class="tab-btn"
       :class="{ active: activeTab === 'analytics' }"
@@ -198,6 +211,7 @@ onMounted(loadReports)
       Analytics &amp; Charts
     </button>
     <button
+      v-if="canViewSales"
       type="button"
       class="tab-btn"
       :class="{ active: activeTab === 'sales' }"
