@@ -41,18 +41,54 @@ class PublicAppointmentController extends Controller
         return response()->json(['data' => $services]);
     }
 
-    public function mechanics(): JsonResponse
+    public function mechanics(Request $request): JsonResponse
     {
+        $busyMechanicIds = [];
+        $date = $request->query('date');
+        $timeSlot = $request->query('time_slot');
+
+        if (is_string($date) && is_string($timeSlot) && in_array($timeSlot, BookAppointmentRequest::TIME_SLOTS, true)) {
+            try {
+                $slotAt = Carbon::parse("{$date} {$timeSlot}:00");
+                $busyMechanicIds = RepairOrder::query()
+                    ->where('appointment_at', $slotAt)
+                    ->whereNotNull('mechanic_id')
+                    ->whereNotIn('status', ['Cancelled', 'Completed'])
+                    ->pluck('mechanic_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+            } catch (Throwable) {
+                $busyMechanicIds = [];
+            }
+        }
+
         $mechanics = Employee::query()
-            ->where('status', 'Active')
             ->where(function ($query) {
                 $query->where('position', 'like', '%Mechanic%')
                     ->orWhere('position', 'like', '%Technician%')
                     ->orWhere('position', 'like', '%Specialist%')
-                    ->orWhereHas('user', fn ($u) => $u->where('role', 'mechanic')->where('is_active', true));
+                    ->orWhere('position', 'like', '%Services%')
+                    ->orWhereHas('user', fn ($u) => $u->where('role', 'mechanic'));
             })
             ->orderBy('id')
-            ->get(['id', 'full_name', 'position']);
+            ->get(['id', 'full_name', 'position', 'status'])
+            ->map(function (Employee $emp) use ($busyMechanicIds) {
+                $isActive = $emp->status === 'Active';
+                $isBooked = in_array((int) $emp->id, $busyMechanicIds, true);
+                $available = $isActive && ! $isBooked;
+
+                return [
+                    'id' => $emp->id,
+                    'full_name' => $emp->full_name,
+                    'position' => $emp->position,
+                    'status' => $emp->status,
+                    'available' => $available,
+                    'availability_label' => $available
+                        ? 'Available'
+                        : ($isBooked ? 'Not Available (Booked)' : 'Not Available'),
+                ];
+            })
+            ->values();
 
         return response()->json(['data' => $mechanics]);
     }
@@ -106,22 +142,27 @@ class PublicAppointmentController extends Controller
             ]);
         }
 
+        $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
         $mechanicId = null;
         if (! empty($data['mechanic_id'])) {
             $mechanic = Employee::where('id', (int) $data['mechanic_id'])
                 ->where('status', 'Active')
                 ->first();
 
-            if (! $mechanic) {
+            $isBooked = $mechanic && RepairOrder::query()
+                ->where('appointment_at', $appointmentAt)
+                ->where('mechanic_id', $mechanic->id)
+                ->whereNotIn('status', ['Cancelled', 'Completed'])
+                ->exists();
+
+            if (! $mechanic || $isBooked) {
                 throw ValidationException::withMessages([
-                    'mechanic_id' => ['Selected mechanic is currently unavailable.'],
+                    'mechanic_id' => ['Selected mechanic is not available for the chosen schedule.'],
                 ]);
             }
 
             $mechanicId = $mechanic->id;
         }
-
-        $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
         $normalizedPlate = strtoupper(trim($data['plate_no']));
         $normalizedEmail = strtolower(trim($data['email']));
         $normalizedPhone = isset($data['phone']) && trim((string) $data['phone']) !== ''

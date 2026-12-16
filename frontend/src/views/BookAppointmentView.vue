@@ -225,8 +225,17 @@ async function loadServices() {
 
 async function loadMechanics() {
   try {
-    const { data } = await api.get('/public/mechanics')
+    const params = {}
+    if (form.preferred_date) params.date = form.preferred_date
+    if (form.time_slot) params.time_slot = form.time_slot
+    const { data } = await api.get('/public/mechanics', { params })
     mechanics.value = data.data || []
+    if (form.mechanic_id) {
+      const selected = mechanics.value.find((m) => String(m.id) === String(form.mechanic_id))
+      if (!selected || !selected.available) {
+        form.mechanic_id = ''
+      }
+    }
   } catch {
     mechanics.value = []
   }
@@ -417,15 +426,23 @@ watch(customVehicleModel, (val) => {
 
 watch(
   () => form.preferred_date,
-  () => {
-    loadSlots()
+  async () => {
+    await loadSlots()
+    await loadMechanics()
   }
 )
 
-onMounted(() => {
+watch(
+  () => form.time_slot,
+  () => {
+    loadMechanics()
+  }
+)
+
+onMounted(async () => {
   loadServices()
+  await loadSlots()
   loadMechanics()
-  loadSlots()
 })
 </script>
 
@@ -886,10 +903,19 @@ onMounted(() => {
                 <label for="appt-mechanic">Preferred Mechanic (Optional)</label>
                 <select id="appt-mechanic" v-model="form.mechanic_id">
                   <option value="">Any available mechanic</option>
-                  <option v-for="mech in mechanics" :key="mech.id" :value="mech.id">
-                    {{ mech.full_name }} — {{ mech.position }}
+                  <option
+                    v-for="mech in mechanics"
+                    :key="mech.id"
+                    :value="mech.id"
+                    :disabled="!mech.available"
+                  >
+                    {{ mech.full_name }} — {{ mech.position }} ({{ mech.availability_label || (mech.available ? 'Available' : 'Not Available') }})
                   </option>
                 </select>
+                <small v-if="mechanics.length" class="text-[11px] text-slate-500">
+                  {{ mechanics.filter((m) => m.available).length }} Available ·
+                  {{ mechanics.filter((m) => !m.available).length }} Not Available
+                </small>
                 <span v-if="fieldErrors.mechanic_id" class="field-error">{{ fieldErrors.mechanic_id[0] }}</span>
               </div>
 

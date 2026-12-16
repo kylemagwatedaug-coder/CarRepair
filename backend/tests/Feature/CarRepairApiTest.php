@@ -912,17 +912,25 @@ class CarRepairApiTest extends TestCase
         ])->assertStatus(422);
     }
 
-    public function test_public_mechanics_lists_six_seeded_mechanics_and_booking_persists_selected_mechanic(): void
+    public function test_public_mechanics_lists_ten_seeded_mechanics_and_shows_availability(): void
     {
         $this->seed(\Database\Seeders\CarRepairDemoSeeder::class);
 
-        $mechanicsRes = $this->getJson('/api/public/mechanics')->assertOk();
+        $targetDate = now()->addDays(2)->toDateString();
+        $mechanicsRes = $this->getJson("/api/public/mechanics?date={$targetDate}&time_slot=09:30")->assertOk();
         $mechanics = $mechanicsRes->json('data');
 
-        $this->assertCount(6, $mechanics);
+        $this->assertCount(10, $mechanics);
 
         $chosen = collect($mechanics)->firstWhere('full_name', 'Marco Villanueva');
         $this->assertNotNull($chosen);
+        $this->assertSame('Engine Repair Mechanic', $chosen['position']);
+        $this->assertTrue($chosen['available']);
+        $this->assertSame('Available', $chosen['availability_label']);
+
+        // Mark one mechanic Inactive to verify Not Available display
+        $inactiveMech = collect($mechanics)->firstWhere('full_name', 'Bryan Reyes');
+        Employee::whereKey($inactiveMech['id'])->update(['status' => 'Inactive']);
 
         $service = Service::firstOrFail();
 
@@ -933,7 +941,7 @@ class CarRepairApiTest extends TestCase
             'vehicle_make' => 'Honda',
             'vehicle_model' => 'Civic',
             'plate_no' => 'MCH-600',
-            'preferred_date' => now()->addDays(2)->toDateString(),
+            'preferred_date' => $targetDate,
             'time_slot' => '09:30',
             'mechanic_id' => $chosen['id'],
         ])->assertStatus(201);
@@ -942,6 +950,30 @@ class CarRepairApiTest extends TestCase
 
         $orderId = $bookRes->json('data.id');
         $this->assertSame($chosen['id'], RepairOrder::find($orderId)?->mechanic_id);
+
+        // Now Marco Villanueva is booked on that slot and Bryan Reyes is Inactive -> both Not Available
+        $afterRes = $this->getJson("/api/public/mechanics?date={$targetDate}&time_slot=09:30")->assertOk();
+        $afterList = collect($afterRes->json('data'));
+        $marcoAfter = $afterList->firstWhere('id', $chosen['id']);
+        $bryanAfter = $afterList->firstWhere('id', $inactiveMech['id']);
+
+        $this->assertFalse($marcoAfter['available']);
+        $this->assertSame('Not Available (Booked)', $marcoAfter['availability_label']);
+        $this->assertFalse($bryanAfter['available']);
+        $this->assertSame('Not Available', $bryanAfter['availability_label']);
+
+        // Booking the already booked mechanic in the same slot is rejected with 422
+        $this->postJson('/api/public/appointments', [
+            'service_ids' => [$service->id],
+            'full_name' => 'Second Customer',
+            'email' => 'second@example.test',
+            'vehicle_make' => 'Toyota',
+            'vehicle_model' => 'Vios',
+            'plate_no' => 'MCH-601',
+            'preferred_date' => $targetDate,
+            'time_slot' => '09:30',
+            'mechanic_id' => $chosen['id'],
+        ])->assertStatus(422);
 
         $this->getJson('/api/public/appointments?plate_no=MCH-600&email=picker@example.test')
             ->assertOk()

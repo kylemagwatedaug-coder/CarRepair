@@ -46,43 +46,71 @@ class CarRepairDemoSeeder extends Seeder
                 'email' => 'ramon@carrepair.local',
                 'full_name' => 'Ramon Dela Cruz',
                 'phone' => '09170000002',
-                'position' => 'Senior Mechanic',
+                'position' => 'General Maintenance Mechanic',
                 'hire_date' => '2025-03-01',
             ],
             [
                 'email' => 'marco@carrepair.local',
                 'full_name' => 'Marco Villanueva',
                 'phone' => '09170000003',
-                'position' => 'Engine & Transmission Mechanic',
+                'position' => 'Engine Repair Mechanic',
                 'hire_date' => '2025-04-10',
             ],
             [
                 'email' => 'allan@carrepair.local',
                 'full_name' => 'Allan Bautista',
                 'phone' => '09170000004',
-                'position' => 'Brake & Suspension Specialist',
+                'position' => 'Brake Repair Mechanic',
                 'hire_date' => '2025-05-15',
             ],
             [
                 'email' => 'dennis@carrepair.local',
                 'full_name' => 'Dennis Navarro',
                 'phone' => '09170000005',
-                'position' => 'Auto Electrical Technician',
+                'position' => 'Electrical Repair Mechanic',
                 'hire_date' => '2025-06-01',
             ],
             [
                 'email' => 'joel@carrepair.local',
                 'full_name' => 'Joel Mendoza',
                 'phone' => '09170000006',
-                'position' => 'Aircon & Diagnostics Mechanic',
+                'position' => 'Oil Change Mechanic',
                 'hire_date' => '2025-07-12',
             ],
             [
                 'email' => 'carlo@carrepair.local',
                 'full_name' => 'Carlo Aquino',
                 'phone' => '09170000007',
-                'position' => 'General Service Mechanic',
+                'position' => 'Tire and Wheel Services Mechanic',
                 'hire_date' => '2025-08-20',
+            ],
+            [
+                'email' => 'miguel.mech@carrepair.local',
+                'full_name' => 'Miguel Tolentino',
+                'phone' => '09170000008',
+                'position' => 'Oil Change Mechanic',
+                'hire_date' => '2025-09-05',
+            ],
+            [
+                'email' => 'rafael@carrepair.local',
+                'full_name' => 'Rafael Soriano',
+                'phone' => '09170000009',
+                'position' => 'Brake Repair Mechanic',
+                'hire_date' => '2025-09-18',
+            ],
+            [
+                'email' => 'jomar@carrepair.local',
+                'full_name' => 'Jomar Castillo',
+                'phone' => '09170000010',
+                'position' => 'Engine Repair Mechanic',
+                'hire_date' => '2025-10-02',
+            ],
+            [
+                'email' => 'bryan@carrepair.local',
+                'full_name' => 'Bryan Reyes',
+                'phone' => '09170000011',
+                'position' => 'General Maintenance Mechanic',
+                'hire_date' => '2025-10-15',
             ],
         ];
 
@@ -98,7 +126,9 @@ class CarRepairDemoSeeder extends Seeder
                 ]
             );
 
-            $mechanics[] = Employee::firstOrCreate(
+            $existingEmployee = Employee::where('email', $data['email'])->first();
+
+            $mechanics[] = Employee::updateOrCreate(
                 ['email' => $data['email']],
                 [
                     'user_id' => $mechUser->id,
@@ -106,7 +136,7 @@ class CarRepairDemoSeeder extends Seeder
                     'phone' => $data['phone'],
                     'position' => $data['position'],
                     'hire_date' => $data['hire_date'],
-                    'status' => 'Active',
+                    'status' => $existingEmployee?->status ?? 'Active',
                 ]
             );
         }
