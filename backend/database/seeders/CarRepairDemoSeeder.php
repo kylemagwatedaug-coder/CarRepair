@@ -68,7 +68,7 @@ class CarRepairDemoSeeder extends Seeder
             [
                 'full_name' => 'Miguel Santos',
                 'phone' => '09171234567',
-                'address' => 'Quezon City, Metro Manila',
+                'address' => 'Digos City, Davao del Sur',
             ]
         );
 
@@ -77,7 +77,7 @@ class CarRepairDemoSeeder extends Seeder
             [
                 'full_name' => 'Angela Reyes',
                 'phone' => '09282345678',
-                'address' => 'Makati City, Metro Manila',
+                'address' => 'Bansalan, Davao del Sur',
             ]
         );
 
@@ -174,7 +174,7 @@ class CarRepairDemoSeeder extends Seeder
             [
                 'contact_no' => '09000000001',
                 'email' => 'supply@example.test',
-                'address' => 'Banawe St, Quezon City',
+                'address' => 'Rizal Ave, Digos City, Davao del Sur',
             ]
         );
 
