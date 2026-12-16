@@ -47,6 +47,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/parts/{part}/stock-adjustments', [PartController::class, 'stockHistory']);
     Route::apiResource('suppliers', SupplierController::class);
     Route::apiResource('invoices', InvoiceController::class);
+    Route::post('/invoices/{invoice}/email', [InvoiceController::class, 'sendReceipt']);
     Route::apiResource('payments', PaymentController::class);
     Route::post('/payments/{payment}/reverse', [PaymentController::class, 'reverse']);
 

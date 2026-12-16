@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Api\SaveInvoiceRequest;
+use App\Mail\InvoiceReceiptMail;
 use App\Models\Invoice;
 use App\Models\RepairOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class InvoiceController extends ApiController
 {
@@ -83,8 +87,49 @@ class InvoiceController extends ApiController
         Gate::authorize('view', $invoice);
 
         return response()->json(
-            $invoice->load(['repairOrder.customer', 'repairOrder.vehicle', 'repairOrder.services', 'repairOrder.parts', 'payments.reversal'])
+            $invoice->load(['repairOrder.customer', 'repairOrder.vehicle', 'repairOrder.mechanic', 'repairOrder.services', 'repairOrder.parts', 'payments.reversal'])
         );
+    }
+
+    public function sendReceipt(Invoice $invoice): JsonResponse
+    {
+        Gate::authorize('update', $invoice);
+
+        $invoice->load(['repairOrder.customer', 'repairOrder.vehicle', 'repairOrder.mechanic', 'repairOrder.services', 'repairOrder.parts', 'payments.reversal']);
+        $email = trim((string) ($invoice->repairOrder?->customer?->email ?? ''));
+
+        if ($email === '') {
+            throw ValidationException::withMessages([
+                'email' => ['Customer does not have an email address on file.'],
+            ]);
+        }
+
+        $mailer = (string) config('mail.default', 'log');
+
+        try {
+            Mail::to($email)->send(new InvoiceReceiptMail($invoice));
+            $isQueued = config('queue.default', 'sync') !== 'sync';
+            $status = $mailer === 'log' ? 'logged' : ($isQueued ? 'queued' : 'sent');
+
+            return response()->json([
+                'message' => 'Invoice receipt processed.',
+                'email' => [
+                    'status' => $status,
+                    'driver' => $mailer,
+                    'recipient' => $email,
+                ],
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'message' => 'Failed to send invoice receipt email.',
+                'email' => [
+                    'status' => 'failed',
+                    'driver' => $mailer,
+                    'recipient' => $email,
+                    'error' => $e->getMessage(),
+                ],
+            ], 500);
+        }
     }
 
     public function update(SaveInvoiceRequest $request, Invoice $invoice): JsonResponse

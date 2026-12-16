@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\AppointmentBookedMail;
 use App\Mail\AppointmentConfirmedMail;
+use App\Mail\InvoiceReceiptMail;
 use App\Mail\RepairStatusUpdatedMail;
 use App\Models\Customer;
 use App\Models\Employee;
@@ -814,5 +815,37 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/payments?search=Angela')
             ->assertOk()
             ->assertJsonCount(1, 'data');
+    }
+
+    public function test_invoice_show_includes_mechanic_and_emails_receipt(): void
+    {
+        $this->seed(CarRepairDemoSeeder::class);
+
+        $invoice = Invoice::firstOrFail();
+        $mechanic = User::where('role', 'mechanic')->firstOrFail();
+
+        // Mechanic cannot email receipts
+        Sanctum::actingAs($mechanic);
+        $this->postJson("/api/invoices/{$invoice->id}/email")->assertStatus(403);
+
+        // Admin can view mechanic on invoice and email receipt
+        $admin = User::where('role', 'admin')->firstOrFail();
+        Sanctum::actingAs($admin);
+
+        $this->getJson("/api/invoices/{$invoice->id}")
+            ->assertOk()
+            ->assertJsonPath('repair_order.mechanic.full_name', 'Ramon Dela Cruz');
+
+        Mail::fake();
+        config(['mail.default' => 'smtp', 'queue.default' => 'database']);
+
+        $this->postJson("/api/invoices/{$invoice->id}/email")
+            ->assertOk()
+            ->assertJsonPath('email.status', 'queued')
+            ->assertJsonPath('email.recipient', 'angela.reyes@example.test');
+
+        Mail::assertQueued(InvoiceReceiptMail::class, function (InvoiceReceiptMail $mail) use ($invoice) {
+            return $mail->hasTo('angela.reyes@example.test') && $mail->invoice->id === $invoice->id;
+        });
     }
 }

@@ -81,6 +81,35 @@ const selectedPaymentInvoice = computed(() => {
   const list = relationOptions['/invoices'] || []
   return list.find((inv) => String(inv.id) === String(formState.invoice_id)) || null
 })
+
+const selectedInvoiceOrder = computed(() => {
+  if (!modalOpen.value || modalTab.value?.key !== 'invoices' || editingId.value || !formState.repair_order_id) {
+    return null
+  }
+  const list = relationOptions['/repair-orders'] || []
+  return list.find((ro) => String(ro.id) === String(formState.repair_order_id)) || null
+})
+
+const invoicePreview = computed(() => {
+  if (!modalOpen.value || modalTab.value?.key !== 'invoices' || editingId.value) return null
+  const hasManualSub =
+    formState.subtotal !== '' && formState.subtotal !== null && formState.subtotal !== undefined
+  const subtotal = hasManualSub
+    ? Number(formState.subtotal || 0)
+    : Number(selectedInvoiceOrder.value?.labor_total || 0) +
+      Number(selectedInvoiceOrder.value?.parts_total || 0)
+  const tax = Number(formState.tax || 0)
+  return {
+    subtotal: Math.max(0, subtotal),
+    tax: Math.max(0, tax),
+    total: Math.max(0, subtotal + tax),
+  }
+})
+
+function applyVatToInvoice(rate) {
+  if (!invoicePreview.value) return
+  formState.tax = rate > 0 ? Number((invoicePreview.value.subtotal * rate).toFixed(2)) : 0
+}
 const lineItemsOrderId = ref(null)
 const receiptInvoiceId = ref(null)
 
@@ -1142,6 +1171,37 @@ watch(
             <span v-if="fieldErrors[field.name]" class="field-error">
               {{ fieldErrors[field.name][0] }}
             </span>
+
+            <div
+              v-if="field.name === 'tax' && invoicePreview"
+              class="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 space-y-2"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-slate-900"
+                  @click="applyVatToInvoice(0.12)"
+                >
+                  Apply 12% VAT
+                </button>
+                <button
+                  type="button"
+                  class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-slate-900"
+                  @click="applyVatToInvoice(0)"
+                >
+                  No Tax (0)
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-1.5">
+                <span>
+                  Subtotal: <strong>{{ formatCurrency(invoicePreview.subtotal) }}</strong>
+                  · Tax: <strong>{{ formatCurrency(invoicePreview.tax) }}</strong>
+                </span>
+                <span class="text-slate-900 font-extrabold">
+                  Total: {{ formatCurrency(invoicePreview.total) }}
+                </span>
+              </div>
+            </div>
 
             <div
               v-if="field.name === 'invoice_id' && selectedPaymentInvoice"

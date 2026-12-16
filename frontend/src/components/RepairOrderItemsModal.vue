@@ -356,7 +356,12 @@ watch(
           <div class="summary-bar">
             <div>
               <small>Labor: {{ formatCurrency(laborTotal) }} · Parts: {{ formatCurrency(partsTotal) }}</small>
-              <div><strong>Subtotal: {{ formatCurrency(estimatedSubtotal) }}</strong></div>
+              <div>
+                <strong>Subtotal: {{ formatCurrency(estimatedSubtotal) }}</strong>
+                <span v-if="!order.invoice" class="ml-2 text-xs text-slate-600">
+                  · Total: <strong>{{ formatCurrency(estimatedSubtotal + Number(invoiceTax || 0)) }}</strong>
+                </span>
+              </div>
             </div>
 
             <div v-if="order.invoice" class="badge good">
@@ -367,6 +372,13 @@ watch(
                 Tax:
                 <input v-model.number="invoiceTax" type="number" step="0.01" min="0" class="mini-input" />
               </label>
+              <button
+                type="button"
+                class="outline"
+                @click="invoiceTax = Number((estimatedSubtotal * 0.12).toFixed(2))"
+              >
+                12% VAT
+              </button>
               <button
                 type="button"
                 class="outline"
