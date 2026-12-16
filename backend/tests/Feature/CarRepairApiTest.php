@@ -668,4 +668,32 @@ class CarRepairApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(0, 'data');
     }
+
+    public function test_reports_analytics_endpoint_returns_trend_services_and_mechanics(): void
+    {
+        $this->seed(CarRepairDemoSeeder::class);
+
+        $admin = User::where('email', 'admin@carrepair.local')->firstOrFail();
+        Sanctum::actingAs($admin);
+
+        $from = now()->subDays(5)->toDateString();
+        $to = now()->toDateString();
+
+        $res = $this->getJson("/api/reports/analytics?from={$from}&to={$to}")
+            ->assertOk()
+            ->assertJsonStructure([
+                'from',
+                'to',
+                'total_revenue',
+                'revenue_trend' => [['date', 'label', 'revenue', 'payments_count']],
+                'top_services' => [['id', 'name', 'count', 'revenue', 'hours']],
+                'mechanic_productivity' => [['id', 'name', 'position', 'completed_jobs', 'active_jobs', 'total_jobs', 'completed_revenue']],
+            ]);
+
+        $this->assertEquals(1064.0, (float) $res->json('total_revenue'));
+        $this->assertNotEmpty($res->json('top_services'));
+        $this->assertSame('Ramon Dela Cruz', $res->json('mechanic_productivity.0.name'));
+        $this->assertSame(1, $res->json('mechanic_productivity.0.completed_jobs'));
+        $this->assertSame(1, $res->json('mechanic_productivity.0.active_jobs'));
+    }
 }

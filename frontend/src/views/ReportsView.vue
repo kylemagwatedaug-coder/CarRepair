@@ -1,10 +1,10 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { Download } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import { Download, TrendingUp, Wrench, UserCheck } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { formatCurrency, formatDate, REPAIR_STATUSES } from '@/config/modules'
 
-const activeTab = ref('sales')
+const activeTab = ref('analytics')
 const loading = ref(false)
 const error = ref('')
 
@@ -17,17 +17,99 @@ const statusFilter = ref('')
 const salesReport = ref({ payments: 0, invoices: 0, records: { data: [] } })
 const repairsReport = ref({ data: [] })
 const inventoryReport = ref({ low_stock: [], total_parts: 0 })
+const analyticsReport = ref({
+  from: monthStart,
+  to: today,
+  total_revenue: 0,
+  revenue_trend: [],
+  top_services: [],
+  mechanic_productivity: [],
+})
+
+const hoveredPointIndex = ref(null)
+
+const trendPoints = computed(() => analyticsReport.value.revenue_trend || [])
+
+const maxRevenue = computed(() => {
+  const maxVal = Math.max(0, ...trendPoints.value.map((d) => Number(d.revenue || 0)))
+  return maxVal > 0 ? maxVal : 1000
+})
+
+const peakDay = computed(() => {
+  if (!trendPoints.value.length) return null
+  return trendPoints.value.reduce((best, cur) =>
+    Number(cur.revenue || 0) > Number(best.revenue || 0) ? cur : best
+  )
+})
+
+const averageDailyRevenue = computed(() => {
+  if (!trendPoints.value.length) return 0
+  return Number(analyticsReport.value.total_revenue || 0) / trendPoints.value.length
+})
+
+const chartCoords = computed(() => {
+  const list = trendPoints.value
+  if (!list.length) return []
+  const width = 680
+  const height = 190
+  const padX = 24
+  const padTop = 18
+  const padBottom = 26
+  const usableW = width - padX * 2
+  const usableH = height - padTop - padBottom
+
+  return list.map((item, idx) => {
+    const x = list.length === 1 ? width / 2 : padX + (idx / (list.length - 1)) * usableW
+    const ratio = Number(item.revenue || 0) / maxRevenue.value
+    const y = padTop + usableH - ratio * usableH
+    return { ...item, x, y, idx }
+  })
+})
+
+const linePath = computed(() => {
+  if (!chartCoords.value.length) return ''
+  return chartCoords.value
+    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(' ')
+})
+
+const areaPath = computed(() => {
+  const coords = chartCoords.value
+  if (!coords.length) return ''
+  const baseline = 190 - 26
+  const first = coords[0]
+  const last = coords[coords.length - 1]
+  return `${linePath.value} L ${last.x.toFixed(1)} ${baseline} L ${first.x.toFixed(1)} ${baseline} Z`
+})
+
+const xAxisLabels = computed(() => {
+  const coords = chartCoords.value
+  if (!coords.length) return []
+  if (coords.length <= 7) return coords
+  const step = Math.ceil((coords.length - 1) / 6)
+  return coords.filter((_, idx) => idx === 0 || idx === coords.length - 1 || idx % step === 0)
+})
+
+const maxServiceCount = computed(() =>
+  Math.max(1, ...(analyticsReport.value.top_services || []).map((s) => Number(s.count || 0)))
+)
+
+const maxMechanicJobs = computed(() =>
+  Math.max(1, ...(analyticsReport.value.mechanic_productivity || []).map((m) => Number(m.total_jobs || 0)))
+)
 
 async function loadReports() {
   loading.value = true
   error.value = ''
   try {
-    const [salesRes, repairsRes, inventoryRes] = await Promise.all([
+    const [analyticsRes, salesRes, repairsRes, inventoryRes] = await Promise.all([
+      api.get('/reports/analytics', { params: { from: fromDate.value, to: toDate.value } }),
       api.get('/reports/sales', { params: { from: fromDate.value, to: toDate.value } }),
       api.get('/reports/repairs', { params: { status: statusFilter.value || undefined } }),
       api.get('/reports/inventory'),
     ])
 
+    analyticsReport.value = analyticsRes.data
     salesReport.value = salesRes.data
     repairsReport.value = repairsRes.data
     inventoryReport.value = inventoryRes.data
@@ -43,7 +125,14 @@ function exportCurrentCsv() {
   let headers = []
   let rows = []
 
-  if (activeTab.value === 'sales') {
+  if (activeTab.value === 'analytics') {
+    headers = ['Date', 'Payments Count', 'Net Revenue']
+    rows = (analyticsReport.value.revenue_trend || []).map((d) => [
+      d.date,
+      d.payments_count,
+      d.revenue,
+    ])
+  } else if (activeTab.value === 'sales') {
     headers = ['Payment ID', 'Customer', 'Paid At', 'Method', 'Amount']
     rows = (salesReport.value.records?.data || []).map((r) => [
       `PAY-${String(r.id).padStart(4, '0')}`,
@@ -103,6 +192,14 @@ onMounted(loadReports)
     <button
       type="button"
       class="tab-btn"
+      :class="{ active: activeTab === 'analytics' }"
+      @click="activeTab = 'analytics'"
+    >
+      Analytics &amp; Charts
+    </button>
+    <button
+      type="button"
+      class="tab-btn"
       :class="{ active: activeTab === 'sales' }"
       @click="activeTab = 'sales'"
     >
@@ -131,7 +228,211 @@ onMounted(loadReports)
     <button type="button" class="outline" @click="loadReports">Retry</button>
   </div>
 
-  <article v-if="activeTab === 'sales'" class="panel">
+  <div v-if="activeTab === 'analytics'" class="space-y-4">
+    <!-- Revenue Trend Chart -->
+    <article class="panel p-5">
+      <div class="toolbar mb-4 p-0 border-0">
+        <div>
+          <div class="flex items-center gap-2">
+            <TrendingUp class="w-4 h-4 text-rose-600" />
+            <h3>Revenue Trend</h3>
+          </div>
+          <small>
+            Total collected: <strong>{{ formatCurrency(analyticsReport.total_revenue) }}</strong>
+            · Daily avg: <strong>{{ formatCurrency(averageDailyRevenue) }}</strong>
+            <template v-if="peakDay && peakDay.revenue > 0">
+              · Peak: <strong>{{ peakDay.label }} ({{ formatCurrency(peakDay.revenue) }})</strong>
+            </template>
+          </small>
+        </div>
+        <div class="tools">
+          <input v-model="fromDate" type="date" class="outline" />
+          <input v-model="toDate" type="date" class="outline" />
+          <button type="button" class="outline" :disabled="loading" @click="loadReports">
+            Apply range
+          </button>
+        </div>
+      </div>
+
+      <div v-if="!trendPoints.length" class="empty">No revenue data in the selected range.</div>
+
+      <div v-else class="relative">
+        <div
+          v-if="hoveredPointIndex !== null && chartCoords[hoveredPointIndex]"
+          class="mb-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-900 px-3 py-1.5 text-xs text-white shadow-sm"
+        >
+          <strong>{{ chartCoords[hoveredPointIndex].label }}</strong>
+          <span>·</span>
+          <span>{{ formatCurrency(chartCoords[hoveredPointIndex].revenue) }}</span>
+          <span class="text-slate-300">
+            ({{ chartCoords[hoveredPointIndex].payments_count }} payment{{
+              chartCoords[hoveredPointIndex].payments_count === 1 ? '' : 's'
+            }})
+          </span>
+        </div>
+
+        <svg viewBox="0 0 680 205" class="w-full h-56 overflow-visible">
+          <defs>
+            <linearGradient id="revAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#dc3f2a" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#dc3f2a" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          <!-- Gridlines -->
+          <line
+            v-for="step in [0, 0.25, 0.5, 0.75, 1]"
+            :key="step"
+            x1="24"
+            x2="656"
+            :y1="18 + (1 - step) * 146"
+            :y2="18 + (1 - step) * 146"
+            stroke="#e2e8f0"
+            stroke-dasharray="4 4"
+          />
+
+          <path :d="areaPath" fill="url(#revAreaGrad)" />
+          <path
+            :d="linePath"
+            fill="none"
+            stroke="#dc3f2a"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+
+          <g v-for="pt in chartCoords" :key="pt.date">
+            <circle
+              :cx="pt.x"
+              :cy="pt.y"
+              :r="hoveredPointIndex === pt.idx ? 6 : 3.5"
+              :fill="hoveredPointIndex === pt.idx ? '#0f172a' : '#dc3f2a'"
+              stroke="#ffffff"
+              stroke-width="1.5"
+              class="cursor-pointer transition-all"
+              @mouseenter="hoveredPointIndex = pt.idx"
+              @mouseleave="hoveredPointIndex = null"
+            />
+          </g>
+
+          <g v-for="lbl in xAxisLabels" :key="`lbl-${lbl.date}`">
+            <text
+              :x="lbl.x"
+              y="188"
+              text-anchor="middle"
+              fill="#64748b"
+              font-size="10"
+              font-weight="600"
+            >
+              {{ lbl.label }}
+            </text>
+          </g>
+        </svg>
+      </div>
+    </article>
+
+    <!-- Bottom 2-Column Analytics -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Most Availed Services -->
+      <article class="panel p-5">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <Wrench class="w-4 h-4 text-rose-600" />
+              <h3 class="m-0">Most Availed Services</h3>
+            </div>
+            <small class="text-slate-500">Top workshop services by repair bookings</small>
+          </div>
+        </div>
+
+        <div v-if="!(analyticsReport.top_services || []).length" class="empty">
+          No service bookings recorded yet.
+        </div>
+
+        <div v-else class="space-y-3">
+          <div
+            v-for="(svc, idx) in analyticsReport.top_services"
+            :key="svc.id"
+            class="space-y-1.5"
+          >
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-bold text-slate-800">
+                {{ idx + 1 }}. {{ svc.name }}
+              </span>
+              <span class="text-slate-600 font-semibold">
+                {{ svc.count }} job{{ svc.count === 1 ? '' : 's' }} · {{ formatCurrency(svc.revenue) }}
+              </span>
+            </div>
+            <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                class="h-full rounded-full transition-all duration-500"
+                :class="idx === 0 ? 'bg-rose-600' : 'bg-slate-800'"
+                :style="{ width: `${Math.max(8, (svc.count / maxServiceCount) * 100)}%` }"
+              />
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Completed Jobs per Mechanic -->
+      <article class="panel p-5">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <UserCheck class="w-4 h-4 text-emerald-600" />
+              <h3 class="m-0">Mechanic Productivity</h3>
+            </div>
+            <small class="text-slate-500">Completed vs active assigned repair orders</small>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] font-semibold text-slate-600">
+            <span class="inline-flex items-center gap-1">
+              <span class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-600" /> Completed
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-400" /> Active
+            </span>
+          </div>
+        </div>
+
+        <div v-if="!(analyticsReport.mechanic_productivity || []).length" class="empty">
+          No mechanic assignments recorded yet.
+        </div>
+
+        <div v-else class="space-y-3.5">
+          <div
+            v-for="mech in analyticsReport.mechanic_productivity"
+            :key="mech.id"
+            class="space-y-1.5"
+          >
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <div>
+                <span class="font-bold text-slate-800">{{ mech.name }}</span>
+                <span class="text-slate-400 ml-1">({{ mech.position }})</span>
+              </div>
+              <span class="text-slate-600 font-semibold">
+                {{ mech.completed_jobs }} done · {{ mech.active_jobs }} active ·
+                {{ formatCurrency(mech.completed_revenue) }}
+              </span>
+            </div>
+            <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
+              <div
+                v-if="mech.completed_jobs > 0"
+                class="h-full bg-emerald-600 transition-all duration-500"
+                :style="{ width: `${(mech.completed_jobs / maxMechanicJobs) * 100}%` }"
+              />
+              <div
+                v-if="mech.active_jobs > 0"
+                class="h-full bg-amber-400 transition-all duration-500"
+                :style="{ width: `${(mech.active_jobs / maxMechanicJobs) * 100}%` }"
+              />
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <article v-else-if="activeTab === 'sales'" class="panel">
     <div class="toolbar">
       <div>
         <h3>Sales Report</h3>
