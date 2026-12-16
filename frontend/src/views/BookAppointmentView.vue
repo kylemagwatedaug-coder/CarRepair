@@ -91,6 +91,9 @@ const selectedServices = computed(() =>
 
 const availableMechanics = computed(() => mechanics.value.filter((m) => m.available))
 const unavailableMechanics = computed(() => mechanics.value.filter((m) => !m.available))
+const selectedMechanic = computed(() =>
+  mechanics.value.find((m) => String(m.id) === String(form.mechanic_id)) || null
+)
 
 const totalEstimate = computed(() =>
   selectedServices.value.reduce((sum, s) => sum + Number(s.base_price || 0), 0)
@@ -921,46 +924,21 @@ onMounted(async () => {
 
                 <div
                   v-if="mechanics.length"
-                  class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
+                  class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs"
                 >
-                  <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-1.5">
-                    <div class="font-bold text-emerald-800">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-700">
+                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                       Available ({{ availableMechanics.length }})
-                    </div>
-                    <div v-if="availableMechanics.length" class="flex flex-wrap gap-1">
-                      <button
-                        v-for="mech in availableMechanics"
-                        :key="`avail-${mech.id}`"
-                        type="button"
-                        class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition"
-                        :class="
-                          String(form.mechanic_id) === String(mech.id)
-                            ? 'border-emerald-700 bg-emerald-700 text-white'
-                            : 'border-emerald-200 bg-white text-emerald-800 hover:border-emerald-500'
-                        "
-                        @click="form.mechanic_id = mech.id"
-                      >
-                        {{ mech.full_name }} · {{ mech.position.replace(' Mechanic', '') }}
-                      </button>
-                    </div>
-                    <div v-else class="text-[11px] text-emerald-700">No mechanics available for this slot.</div>
-                  </div>
-
-                  <div class="rounded-lg border border-rose-200 bg-rose-50/70 p-2.5 space-y-1.5">
-                    <div class="font-bold text-rose-800">
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 font-semibold text-rose-700">
+                      <span class="h-1.5 w-1.5 rounded-full bg-rose-500" />
                       Not Available ({{ unavailableMechanics.length }})
-                    </div>
-                    <div v-if="unavailableMechanics.length" class="flex flex-wrap gap-1">
-                      <span
-                        v-for="mech in unavailableMechanics"
-                        :key="`unavail-${mech.id}`"
-                        class="rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] text-rose-700"
-                      >
-                        {{ mech.full_name }} · {{ mech.availability_label || 'Not Available' }}
-                      </span>
-                    </div>
-                    <div v-else class="text-[11px] text-slate-500">All mechanics are available for this schedule.</div>
+                    </span>
                   </div>
+                  <span class="text-[11px] text-slate-500">
+                    {{ selectedMechanic ? `Selected: ${selectedMechanic.position}` : 'Auto-assigns best available mechanic' }}
+                  </span>
                 </div>
               </div>
 
