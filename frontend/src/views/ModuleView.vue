@@ -22,7 +22,7 @@ import {
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
-import { formatCurrency, moduleDefinitions, REPAIR_STATUSES } from '@/config/modules'
+import { formatCurrency, moduleDefinitions, PAYMENT_METHODS, REPAIR_STATUSES } from '@/config/modules'
 import RepairOrderItemsModal from '@/components/RepairOrderItemsModal.vue'
 import InvoiceReceiptModal from '@/components/InvoiceReceiptModal.vue'
 
@@ -68,7 +68,28 @@ const statusValue = ref('Pending')
 const confirmModalRow = ref(null)
 const confirmMechanicId = ref('')
 const confirmEmailMessage = ref('')
+const confirmCollectPayment = ref(false)
+const confirmPaymentAmount = ref('')
+const confirmPaymentMethod = ref('Cash')
+const confirmPaymentRef = ref('')
 const confirmNotice = ref(null)
+
+const canCollectConfirmPayment = computed(() =>
+  ['admin', 'manager', 'cashier', 'service_advisor'].includes(auth.user?.role)
+)
+
+const confirmOrderTotal = computed(() => {
+  if (!confirmModalRow.value) return 0
+  if (confirmModalRow.value.invoice) {
+    return Number(confirmModalRow.value.invoice.balance_due ?? confirmModalRow.value.invoice.total ?? 0)
+  }
+  return Number(
+    (
+      Number(confirmModalRow.value.labor_total || 0) +
+      Number(confirmModalRow.value.parts_total || 0)
+    ).toFixed(2)
+  )
+})
 
 const stockModalRow = ref(null)
 const stockChange = ref(1)
@@ -593,6 +614,10 @@ async function openConfirmModal(row) {
   confirmModalRow.value = row
   confirmMechanicId.value = row.mechanic_id || ''
   confirmEmailMessage.value = buildDefaultEmailNote(row)
+  confirmCollectPayment.value = false
+  confirmPaymentAmount.value = ''
+  confirmPaymentMethod.value = 'Cash'
+  confirmPaymentRef.value = ''
   formError.value = ''
   if (!relationOptions['/employees']?.length) {
     try {
@@ -609,31 +634,42 @@ async function saveConfirmAndEmail() {
   saving.value = true
   formError.value = ''
   try {
-    const { data } = await api.post(`/repair-orders/${confirmModalRow.value.id}/confirm`, {
+    const payload = {
       mechanic_id: confirmMechanicId.value ? Number(confirmMechanicId.value) : null,
       email_message: confirmEmailMessage.value.trim() || null,
-    })
+    }
+    const parsedPayment = Number(confirmPaymentAmount.value || 0)
+    if (confirmCollectPayment.value && parsedPayment > 0) {
+      payload.payment_amount = parsedPayment
+      payload.payment_method = confirmPaymentMethod.value
+      payload.payment_reference_no = confirmPaymentRef.value.trim() || null
+    }
+    const { data } = await api.post(`/repair-orders/${confirmModalRow.value.id}/confirm`, payload)
     const orderCode = `RO-${String(confirmModalRow.value.id).padStart(4, '0')}`
     const email = data.email || {}
+    const paymentNote =
+      confirmCollectPayment.value && parsedPayment > 0
+        ? ` Payment of ${formatCurrency(parsedPayment)} recorded.`
+        : ''
     if (email.status === 'sent') {
       confirmNotice.value = {
         type: 'success',
-        text: `${orderCode} confirmed and confirmation email sent to ${email.recipient || confirmModalRow.value.customer?.email}.`,
+        text: `${orderCode} confirmed and confirmation email sent to ${email.recipient || confirmModalRow.value.customer?.email}.${paymentNote}`,
       }
     } else if (email.status === 'queued') {
       confirmNotice.value = {
         type: 'success',
-        text: `${orderCode} confirmed. Confirmation email queued for ${email.recipient || confirmModalRow.value.customer?.email}.`,
+        text: `${orderCode} confirmed. Confirmation email queued for ${email.recipient || confirmModalRow.value.customer?.email}.${paymentNote}`,
       }
     } else if (email.status === 'logged') {
       confirmNotice.value = {
         type: 'info',
-        text: `${orderCode} confirmed. Email saved to workshop log for ${email.recipient || confirmModalRow.value.customer?.email} (live email sending is currently off).`,
+        text: `${orderCode} confirmed. Email saved to workshop log for ${email.recipient || confirmModalRow.value.customer?.email} (live email sending is currently off).${paymentNote}`,
       }
     } else {
       confirmNotice.value = {
         type: 'error',
-        text: `${orderCode} confirmed, but email failed: ${email.error || 'Unknown email error'}`,
+        text: `${orderCode} confirmed, but email failed: ${email.error || 'Unknown email error'}.${paymentNote}`,
       }
     }
     confirmModalRow.value = null
@@ -1369,6 +1405,84 @@ watch(
             maxlength="1000"
             placeholder="Optional reminder or instructions for the customer..."
           />
+        </div>
+
+        <div
+          v-if="canCollectConfirmPayment && confirmOrderTotal > 0"
+          class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <input v-model="confirmCollectPayment" type="checkbox" />
+              <span>Record Partial / Initial Payment (Optional)</span>
+            </label>
+            <span class="text-xs font-semibold text-slate-600">
+              Total Due: <strong class="text-slate-900">{{ formatCurrency(confirmOrderTotal) }}</strong>
+            </span>
+          </div>
+
+          <div v-if="confirmCollectPayment" class="space-y-2 border-t border-slate-200 pt-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-slate-900"
+                @click="confirmPaymentAmount = Number((confirmOrderTotal * 0.5).toFixed(2))"
+              >
+                50% Partial ({{ formatCurrency(confirmOrderTotal * 0.5) }})
+              </button>
+              <button
+                type="button"
+                class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-slate-900"
+                @click="confirmPaymentAmount = confirmOrderTotal"
+              >
+                Full Paid ({{ formatCurrency(confirmOrderTotal) }})
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div class="field">
+                <label for="confirm-pay-amt">Amount (₱)</label>
+                <input
+                  id="confirm-pay-amt"
+                  v-model.number="confirmPaymentAmount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  :max="confirmOrderTotal"
+                  placeholder="e.g. 500"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="confirm-pay-method">Method</label>
+                <select id="confirm-pay-method" v-model="confirmPaymentMethod">
+                  <option v-for="m in PAYMENT_METHODS" :key="m" :value="m">{{ m }}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="confirm-pay-ref">Reference No.</label>
+                <input
+                  id="confirm-pay-ref"
+                  v-model="confirmPaymentRef"
+                  type="text"
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs text-slate-600">
+              <span>
+                Status after save:
+                <strong>
+                  {{ Number(confirmPaymentAmount || 0) >= confirmOrderTotal ? 'Paid' : 'Partially Paid' }}
+                </strong>
+              </span>
+              <span>
+                Balance:
+                <strong>{{ formatCurrency(Math.max(0, confirmOrderTotal - Number(confirmPaymentAmount || 0))) }}</strong>
+              </span>
+            </div>
+          </div>
         </div>
       </div>
       <div class="modal-foot">

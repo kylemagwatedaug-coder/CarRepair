@@ -57,11 +57,25 @@
           </tr>
         @endif
         <tr>
-          <td style="padding:8px 0;color:#64748b;">Estimated Total</td>
-          <td style="padding:8px 0;font-weight:700;text-align:right;">
-            PHP {{ number_format((float) $repairOrder->labor_total + (float) $repairOrder->parts_total, 2) }}
+          <td style="padding:8px 0;{{ ($repairOrder->invoice && $repairOrder->invoice->netPaidAmount() > 0) ? 'border-bottom:1px solid #e2e8f0;' : '' }}color:#64748b;">Estimated Total</td>
+          <td style="padding:8px 0;{{ ($repairOrder->invoice && $repairOrder->invoice->netPaidAmount() > 0) ? 'border-bottom:1px solid #e2e8f0;' : '' }}font-weight:700;text-align:right;">
+            PHP {{ number_format((float) ($repairOrder->invoice?->total ?? ((float) $repairOrder->labor_total + (float) $repairOrder->parts_total)), 2) }}
           </td>
         </tr>
+        @if($repairOrder->invoice && $repairOrder->invoice->netPaidAmount() > 0)
+          <tr>
+            <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Amount Paid ({{ $repairOrder->invoice->status }})</td>
+            <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;color:#15803d;">
+              PHP {{ number_format((float) $repairOrder->invoice->netPaidAmount(), 2) }}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0;color:#64748b;">Remaining Balance</td>
+            <td style="padding:8px 0;font-weight:700;text-align:right;">
+              PHP {{ number_format((float) $repairOrder->invoice->balance_due, 2) }}
+            </td>
+          </tr>
+        @endif
       </table>
 
       <p style="margin:0;font-size:12px;color:#64748b;line-height:1.5;">

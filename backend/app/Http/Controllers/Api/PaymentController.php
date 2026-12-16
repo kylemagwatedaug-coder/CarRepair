@@ -92,7 +92,7 @@ class PaymentController extends ApiController
             }
 
             $payment = Payment::create($data);
-            $this->syncInvoiceStatus($invoice, $nextPaid);
+            $invoice->syncPaymentStatus($nextPaid);
 
             return $payment->load(['invoice.repairOrder.customer', 'reversal.reversedByUser']);
         });
@@ -132,7 +132,7 @@ class PaymentController extends ApiController
                 'reason' => $reason,
             ]);
 
-            $this->syncInvoiceStatus($invoice, $invoice->netPaidAmount());
+            $invoice->syncPaymentStatus();
 
             return $lockedPayment->fresh(['invoice.repairOrder.customer', 'reversal.reversedByUser']);
         });
@@ -159,21 +159,5 @@ class PaymentController extends ApiController
         return response()->json([
             'message' => 'Payments cannot be deleted. Use the audited reversal endpoint instead.',
         ], 409);
-    }
-
-    private function syncInvoiceStatus(Invoice $invoice, float $netPaid): void
-    {
-        if ($invoice->status === 'Void') {
-            return;
-        }
-
-        $status = 'Unpaid';
-        if ($netPaid >= (float) $invoice->total - 0.0001) {
-            $status = 'Paid';
-        } elseif ($netPaid > 0) {
-            $status = 'Partially Paid';
-        }
-
-        $invoice->update(['status' => $status]);
     }
 }

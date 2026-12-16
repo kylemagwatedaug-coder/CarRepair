@@ -942,4 +942,51 @@ class CarRepairApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.mechanic', 'Marco Villanueva');
     }
+
+    public function test_confirm_repair_order_can_record_partial_payment_and_mark_invoice_partially_paid(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Sanctum::actingAs($admin);
+
+        $customer = Customer::create(['full_name' => 'Partial Confirm', 'email' => 'partial@example.test']);
+        $vehicle = Vehicle::create([
+            'customer_id' => $customer->id,
+            'plate_no' => 'PRT-500',
+            'make' => 'Toyota',
+            'model' => 'Vios',
+        ]);
+        $service = Service::create([
+            'name' => 'General Maintenance',
+            'labor_hours' => 1.5,
+            'base_price' => 1000,
+            'is_active' => true,
+        ]);
+
+        $orderRes = $this->postJson('/api/repair-orders', [
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'status' => 'Pending',
+            'services' => [['service_id' => $service->id]],
+        ])->assertStatus(201);
+
+        $orderId = $orderRes->json('data.id');
+
+        Mail::fake();
+        config(['mail.default' => 'smtp', 'queue.default' => 'sync']);
+
+        $confirmRes = $this->postJson("/api/repair-orders/{$orderId}/confirm", [
+            'email_message' => 'Confirmed with partial deposit.',
+            'payment_amount' => 400,
+            'payment_method' => 'GCash',
+            'payment_reference_no' => 'GC-9988',
+        ])->assertOk();
+
+        $confirmRes->assertJsonPath('data.status', 'Confirmed')
+            ->assertJsonPath('data.invoice.status', 'Partially Paid')
+            ->assertJsonPath('data.invoice.net_paid', 400)
+            ->assertJsonPath('data.invoice.balance_due', 600)
+            ->assertJsonPath('email.status', 'sent');
+
+        Mail::assertQueued(AppointmentConfirmedMail::class);
+    }
 }

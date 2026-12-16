@@ -89,4 +89,21 @@ class Invoice extends Model
 
         return round(max(0, $paid - $reversed), 2);
     }
+
+    public function syncPaymentStatus(?float $netPaid = null): void
+    {
+        if ($this->status === 'Void') {
+            return;
+        }
+
+        $paid = $netPaid ?? $this->netPaidAmount();
+        $status = 'Unpaid';
+        if ($paid >= (float) $this->total - 0.0001) {
+            $status = 'Paid';
+        } elseif ($paid > 0) {
+            $status = 'Partially Paid';
+        }
+
+        $this->update(['status' => $status]);
+    }
 }

@@ -6,7 +6,9 @@ use App\Http\Requests\Api\SaveRepairOrderRequest;
 use App\Http\Requests\Api\UpdateRepairOrderStatusRequest;
 use App\Mail\AppointmentConfirmedMail;
 use App\Mail\RepairStatusUpdatedMail;
+use App\Models\Invoice;
 use App\Models\Part;
+use App\Models\Payment;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Vehicle;
@@ -17,6 +19,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -161,19 +164,78 @@ class RepairOrderController extends ApiController
         $validated = $request->validate([
             'mechanic_id' => ['nullable', 'integer', 'exists:employees,id'],
             'email_message' => ['nullable', 'string', 'max:1000'],
+            'payment_amount' => ['nullable', 'numeric', 'min:0'],
+            'payment_method' => ['nullable', 'required_with:payment_amount', Rule::in(Payment::METHODS)],
+            'payment_reference_no' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $updates = [
-            'status' => 'Confirmed',
-            'confirmed_at' => $repairOrder->confirmed_at ?? now(),
-        ];
-
-        if (! empty($validated['mechanic_id'])) {
-            $updates['mechanic_id'] = (int) $validated['mechanic_id'];
+        $paymentAmount = isset($validated['payment_amount']) ? round((float) $validated['payment_amount'], 2) : 0.0;
+        if ($paymentAmount > 0) {
+            Gate::authorize('create', Payment::class);
+            if (! $repairOrder->invoice()->exists()) {
+                Gate::authorize('create', Invoice::class);
+            }
         }
 
-        $repairOrder->update($updates);
-        $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+        DB::transaction(function () use ($repairOrder, $validated, $paymentAmount) {
+            $lockedOrder = RepairOrder::whereKey($repairOrder->id)->lockForUpdate()->firstOrFail();
+
+            $updates = [
+                'status' => 'Confirmed',
+                'confirmed_at' => $lockedOrder->confirmed_at ?? now(),
+            ];
+
+            if (! empty($validated['mechanic_id'])) {
+                $updates['mechanic_id'] = (int) $validated['mechanic_id'];
+            }
+
+            $lockedOrder->update($updates);
+
+            if ($paymentAmount > 0) {
+                $invoice = $lockedOrder->invoice()->lockForUpdate()->first();
+                if (! $invoice) {
+                    $subtotal = round((float) $lockedOrder->labor_total + (float) $lockedOrder->parts_total, 2);
+                    if ($subtotal <= 0) {
+                        throw ValidationException::withMessages([
+                            'payment_amount' => ['Cannot record payment because this repair order currently has a zero subtotal.'],
+                        ]);
+                    }
+                    $invoice = Invoice::create([
+                        'repair_order_id' => $lockedOrder->id,
+                        'issued_at' => now()->toDateString(),
+                        'subtotal' => $subtotal,
+                        'tax' => 0,
+                        'total' => $subtotal,
+                        'status' => 'Unpaid',
+                    ]);
+                }
+
+                if ($invoice->status === 'Void') {
+                    throw ValidationException::withMessages([
+                        'payment_amount' => ['Cannot record a payment against a void invoice.'],
+                    ]);
+                }
+
+                $nextPaid = $invoice->netPaidAmount() + $paymentAmount;
+                if ($nextPaid > (float) $invoice->total + 0.0001) {
+                    throw ValidationException::withMessages([
+                        'payment_amount' => ['Payment exceeds the remaining invoice balance.'],
+                    ]);
+                }
+
+                Payment::create([
+                    'invoice_id' => $invoice->id,
+                    'paid_at' => now()->toDateString(),
+                    'amount' => $paymentAmount,
+                    'method' => $validated['payment_method'] ?? 'Cash',
+                    'reference_no' => $validated['payment_reference_no'] ?? null,
+                ]);
+
+                $invoice->syncPaymentStatus($nextPaid);
+            }
+        });
+
+        $repairOrder->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal']);
 
         $emailResult = $this->sendOrderEmail(
             $repairOrder,
@@ -182,7 +244,7 @@ class RepairOrderController extends ApiController
 
         return response()->json([
             'message' => 'Repair order confirmed.',
-            'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']),
+            'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal']),
             'email' => $emailResult,
         ]);
     }
