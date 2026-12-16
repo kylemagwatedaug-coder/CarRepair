@@ -960,7 +960,14 @@ class CarRepairApiTest extends TestCase
         $this->assertFalse($marcoAfter['available']);
         $this->assertSame('Not Available (Booked)', $marcoAfter['availability_label']);
         $this->assertFalse($bryanAfter['available']);
-        $this->assertSame('Not Available', $bryanAfter['availability_label']);
+        $this->assertSame('Not Available (Inactive)', $bryanAfter['availability_label']);
+
+        // Seeded today In Progress order (order1 -> Ramon Dela Cruz) makes him Not Available (In Progress) for today's slots
+        $todayDate = now()->toDateString();
+        $todayList = collect($this->getJson("/api/public/mechanics?date={$todayDate}&time_slot=11:00")->assertOk()->json('data'));
+        $ramonToday = $todayList->firstWhere('full_name', 'Ramon Dela Cruz');
+        $this->assertFalse($ramonToday['available']);
+        $this->assertSame('Not Available (In Progress)', $ramonToday['availability_label']);
 
         // Booking the already booked mechanic in the same slot is rejected with 422
         $this->postJson('/api/public/appointments', [

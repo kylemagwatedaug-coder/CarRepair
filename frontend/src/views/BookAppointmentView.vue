@@ -89,6 +89,9 @@ const selectedServices = computed(() =>
   services.value.filter((s) => form.service_ids.includes(s.id))
 )
 
+const availableMechanics = computed(() => mechanics.value.filter((m) => m.available))
+const unavailableMechanics = computed(() => mechanics.value.filter((m) => !m.available))
+
 const totalEstimate = computed(() =>
   selectedServices.value.reduce((sum, s) => sum + Number(s.base_price || 0), 0)
 )
@@ -903,20 +906,62 @@ onMounted(async () => {
                 <label for="appt-mechanic">Preferred Mechanic (Optional)</label>
                 <select id="appt-mechanic" v-model="form.mechanic_id">
                   <option value="">Any available mechanic</option>
-                  <option
-                    v-for="mech in mechanics"
-                    :key="mech.id"
-                    :value="mech.id"
-                    :disabled="!mech.available"
-                  >
-                    {{ mech.full_name }} — {{ mech.position }} ({{ mech.availability_label || (mech.available ? 'Available' : 'Not Available') }})
-                  </option>
+                  <optgroup v-if="availableMechanics.length" label="Available Mechanics">
+                    <option v-for="mech in availableMechanics" :key="mech.id" :value="mech.id">
+                      {{ mech.full_name }} — {{ mech.position }} (Available)
+                    </option>
+                  </optgroup>
+                  <optgroup v-if="unavailableMechanics.length" label="Not Available Mechanics">
+                    <option v-for="mech in unavailableMechanics" :key="mech.id" :value="mech.id" disabled>
+                      {{ mech.full_name }} — {{ mech.position }} ({{ mech.availability_label || 'Not Available' }})
+                    </option>
+                  </optgroup>
                 </select>
-                <small v-if="mechanics.length" class="text-[11px] text-slate-500">
-                  {{ mechanics.filter((m) => m.available).length }} Available ·
-                  {{ mechanics.filter((m) => !m.available).length }} Not Available
-                </small>
                 <span v-if="fieldErrors.mechanic_id" class="field-error">{{ fieldErrors.mechanic_id[0] }}</span>
+
+                <div
+                  v-if="mechanics.length"
+                  class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
+                >
+                  <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-1.5">
+                    <div class="font-bold text-emerald-800">
+                      Available ({{ availableMechanics.length }})
+                    </div>
+                    <div v-if="availableMechanics.length" class="flex flex-wrap gap-1">
+                      <button
+                        v-for="mech in availableMechanics"
+                        :key="`avail-${mech.id}`"
+                        type="button"
+                        class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition"
+                        :class="
+                          String(form.mechanic_id) === String(mech.id)
+                            ? 'border-emerald-700 bg-emerald-700 text-white'
+                            : 'border-emerald-200 bg-white text-emerald-800 hover:border-emerald-500'
+                        "
+                        @click="form.mechanic_id = mech.id"
+                      >
+                        {{ mech.full_name }} · {{ mech.position.replace(' Mechanic', '') }}
+                      </button>
+                    </div>
+                    <div v-else class="text-[11px] text-emerald-700">No mechanics available for this slot.</div>
+                  </div>
+
+                  <div class="rounded-lg border border-rose-200 bg-rose-50/70 p-2.5 space-y-1.5">
+                    <div class="font-bold text-rose-800">
+                      Not Available ({{ unavailableMechanics.length }})
+                    </div>
+                    <div v-if="unavailableMechanics.length" class="flex flex-wrap gap-1">
+                      <span
+                        v-for="mech in unavailableMechanics"
+                        :key="`unavail-${mech.id}`"
+                        class="rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] text-rose-700"
+                      >
+                        {{ mech.full_name }} · {{ mech.availability_label || 'Not Available' }}
+                      </span>
+                    </div>
+                    <div v-else class="text-[11px] text-slate-500">All mechanics are available for this schedule.</div>
+                  </div>
+                </div>
               </div>
 
               <div class="field mt-2">
