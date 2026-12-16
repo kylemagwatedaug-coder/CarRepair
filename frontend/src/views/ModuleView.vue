@@ -14,6 +14,9 @@ import {
   CheckCircle2,
   MoreVertical,
   Banknote,
+  Receipt,
+  Wallet,
+  Clock,
   Send,
   X,
 } from 'lucide-vue-next'
@@ -43,6 +46,7 @@ const statusFilter = ref('All')
 const mineOnly = ref(false)
 const loading = ref(false)
 const error = ref('')
+const salesSummary = ref(null)
 
 // Create / Edit modal state
 const modalOpen = ref(false)
@@ -257,6 +261,9 @@ async function fetchRecords(page = 1) {
     }
     const { data } = await api.get(activeTab.value.endpoint, { params })
     rows.value = data.data || []
+    if (data.summary) {
+      salesSummary.value = data.summary
+    }
     pagination.value = {
       current_page: data.current_page || 1,
       last_page: data.last_page || 1,
@@ -680,6 +687,7 @@ watch(
   () => {
     activeTabIndex.value = 0
     statusFilter.value = 'All'
+    salesSummary.value = null
     mineOnly.value = auth.user?.role === 'mechanic' && Boolean(activeTab.value?.supportsMineFilter)
     searchQuery.value = route.query.search ? String(route.query.search) : ''
     fetchRecords(1)
@@ -731,6 +739,44 @@ watch(
     </button>
   </div>
 
+  <div v-if="route.meta.key === 'sales' && salesSummary" class="stats mb-4">
+    <article class="stat">
+      <div>
+        Total Billed
+        <span><Receipt /></span>
+      </div>
+      <strong>{{ formatCurrency(salesSummary.total_billed) }}</strong>
+      <small>Active (non-void) invoices</small>
+    </article>
+
+    <article class="stat">
+      <div>
+        Net Collected
+        <span><Wallet /></span>
+      </div>
+      <strong>{{ formatCurrency(salesSummary.net_collected) }}</strong>
+      <small>Recorded payments less reversals</small>
+    </article>
+
+    <article class="stat">
+      <div>
+        Outstanding Balance
+        <span><Banknote /></span>
+      </div>
+      <strong>{{ formatCurrency(salesSummary.outstanding_balance) }}</strong>
+      <small>Remaining collectible receivables</small>
+    </article>
+
+    <article class="stat">
+      <div>
+        Unpaid / Partial
+        <span><Clock /></span>
+      </div>
+      <strong>{{ salesSummary.unpaid_partial_count }}</strong>
+      <small>Invoices awaiting full payment</small>
+    </article>
+  </div>
+
   <div v-if="visibleTabs.length > 1" class="tabs">
     <button
       v-for="(tab, idx) in visibleTabs"
@@ -778,7 +824,7 @@ watch(
       <div class="tools">
         <form class="search" @submit.prevent="fetchRecords(1)">
           <Search />
-          <input v-model="searchQuery" placeholder="Search records..." />
+          <input v-model="searchQuery" :placeholder="activeTab.searchPlaceholder || 'Search records...'" />
         </form>
         <button type="button" class="outline" @click="fetchRecords(1)">
           Search

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\Api\SaveInvoiceRequest;
 use App\Models\Invoice;
 use App\Models\RepairOrder;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -15,10 +16,49 @@ class InvoiceController extends ApiController
     {
         Gate::authorize('viewAny', Invoice::class);
 
-        return $this->list(
-            Invoice::with(['repairOrder.customer', 'repairOrder.vehicle', 'repairOrder.services', 'repairOrder.parts', 'payments.reversal']),
-            $request
-        );
+        $query = Invoice::with([
+            'repairOrder.customer',
+            'repairOrder.vehicle',
+            'repairOrder.services',
+            'repairOrder.parts',
+            'payments.reversal',
+        ]);
+
+        if ($request->filled('status') && in_array($request->string('status')->toString(), Invoice::STATUSES, true)) {
+            $query->where('status', $request->string('status')->toString());
+        }
+
+        if ($request->filled('search')) {
+            $term = trim($request->string('search')->toString());
+            $invId = preg_match('/^inv-?0*(\d+)$/i', $term, $m) ? (int) $m[1] : (ctype_digit($term) ? (int) $term : null);
+            $roId = preg_match('/^ro-?0*(\d+)$/i', $term, $m2) ? (int) $m2[1] : (ctype_digit($term) ? (int) $term : null);
+
+            $query->where(function (Builder $q) use ($term, $invId, $roId) {
+                if ($invId !== null) {
+                    $q->orWhere('id', $invId);
+                }
+                if ($roId !== null) {
+                    $q->orWhere('repair_order_id', $roId);
+                }
+                $q->orWhere('status', 'like', "%{$term}%")
+                    ->orWhereHas('repairOrder.customer', function (Builder $cq) use ($term) {
+                        $cq->where('full_name', 'like', "%{$term}%")
+                            ->orWhere('email', 'like', "%{$term}%")
+                            ->orWhere('phone', 'like', "%{$term}%");
+                    })
+                    ->orWhereHas('repairOrder.vehicle', function (Builder $vq) use ($term) {
+                        $vq->where('plate_no', 'like', "%{$term}%")
+                            ->orWhere('make', 'like', "%{$term}%")
+                            ->orWhere('model', 'like', "%{$term}%");
+                    });
+            });
+        }
+
+        $paginated = $query->latest('id')->paginate($this->perPage($request));
+
+        return response()->json(array_merge($paginated->toArray(), [
+            'summary' => Invoice::billingSummary(),
+        ]));
     }
 
     public function store(SaveInvoiceRequest $request): JsonResponse

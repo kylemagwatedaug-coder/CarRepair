@@ -499,6 +499,8 @@ export const moduleDefinitions = {
         supportsReceipt: true,
         supportsQuickPay: true,
         quickPayRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        statusFilters: ['All', 'Unpaid', 'Partially Paid', 'Paid', 'Void'],
+        searchPlaceholder: 'Search customer, plate, INV-0001...',
         columns: [
           {
             key: 'id',
@@ -579,6 +581,8 @@ export const moduleDefinitions = {
         supportsReversal: true,
         supportsReceipt: true,
         receiptField: 'invoice_id',
+        statusFilters: ['All', 'Recorded', 'Reversed'],
+        searchPlaceholder: 'Search customer, plate, PAY-0001...',
         columns: [
           {
             key: 'id',

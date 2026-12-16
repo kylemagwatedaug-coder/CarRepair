@@ -739,4 +739,80 @@ class CarRepairApiTest extends TestCase
 
         Mail::assertQueued(AppointmentConfirmedMail::class);
     }
+
+    public function test_invoices_and_payments_summary_status_filter_and_smart_search(): void
+    {
+        $this->seed(CarRepairDemoSeeder::class);
+
+        $admin = User::where('email', 'admin@carrepair.local')->firstOrFail();
+        Sanctum::actingAs($admin);
+
+        // Seeded order1 (Miguel Santos, ABC-1234) does not have an invoice yet; create a partial invoice
+        $openOrder = RepairOrder::where('status', 'In Progress')->firstOrFail();
+        $partialInvoiceRes = $this->postJson('/api/invoices', [
+            'repair_order_id' => $openOrder->id,
+            'issued_at' => '2026-12-16',
+            'tax' => 0,
+            'status' => 'Unpaid',
+        ])->assertStatus(201);
+
+        $partialInvoiceId = $partialInvoiceRes->json('data.id');
+
+        $payRes = $this->postJson('/api/payments', [
+            'invoice_id' => $partialInvoiceId,
+            'paid_at' => '2026-12-16',
+            'amount' => 1000,
+            'method' => 'Cash',
+        ])->assertStatus(201);
+
+        $payId = $payRes->json('data.id');
+
+        // Summary across seeded Paid invoice (1064) + partial invoice (2950 total, 1000 paid, 1950 balance)
+        $invList = $this->getJson('/api/invoices')
+            ->assertOk()
+            ->assertJsonStructure(['data', 'summary' => ['total_billed', 'net_collected', 'outstanding_balance', 'unpaid_partial_count']]);
+
+        $this->assertEquals(4014.0, (float) $invList->json('summary.total_billed'));
+        $this->assertEquals(2064.0, (float) $invList->json('summary.net_collected'));
+        $this->assertEquals(1950.0, (float) $invList->json('summary.outstanding_balance'));
+        $this->assertSame(1, $invList->json('summary.unpaid_partial_count'));
+
+        // Status filter & smart search by customer name, plate number, and INV code
+        $this->getJson('/api/invoices?status=Partially%20Paid')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $partialInvoiceId);
+
+        $this->getJson('/api/invoices?search=Miguel')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $partialInvoiceId);
+
+        $this->getJson('/api/invoices?search=ABC-1234')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $partialInvoiceId);
+
+        $invCode = 'INV-'.str_pad((string) $partialInvoiceId, 4, '0', STR_PAD_LEFT);
+        $this->getJson("/api/invoices?search={$invCode}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $partialInvoiceId);
+
+        // Payments smart search & Recorded/Reversed status filter
+        $this->postJson("/api/payments/{$payId}/reverse", ['reason' => 'Test reversal'])->assertOk();
+
+        $this->getJson('/api/payments?status=Reversed')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $payId);
+
+        $this->getJson('/api/payments?status=Recorded')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->getJson('/api/payments?search=Angela')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
 }

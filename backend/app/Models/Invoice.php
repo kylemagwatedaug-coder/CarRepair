@@ -60,6 +60,25 @@ class Invoice extends Model
         return round(max(0, (float) $this->total - $this->net_paid), 2);
     }
 
+    public static function billingSummary(): array
+    {
+        $invoices = self::with('payments.reversal')
+            ->where('status', '!=', 'Void')
+            ->get();
+
+        $totalBilled = round((float) $invoices->sum('total'), 2);
+        $netCollected = round((float) $invoices->sum(fn (self $inv) => $inv->net_paid), 2);
+        $unpaidPartial = $invoices->whereIn('status', ['Unpaid', 'Partially Paid']);
+        $outstandingBalance = round((float) $unpaidPartial->sum(fn (self $inv) => $inv->balance_due), 2);
+
+        return [
+            'total_billed' => $totalBilled,
+            'net_collected' => $netCollected,
+            'outstanding_balance' => $outstandingBalance,
+            'unpaid_partial_count' => $unpaidPartial->count(),
+        ];
+    }
+
     public function netPaidAmount(): float
     {
         $paid = (float) $this->payments()->sum('amount');
