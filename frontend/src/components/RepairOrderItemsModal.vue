@@ -65,12 +65,18 @@ async function loadData() {
     catalogServices.value = (servicesRes.data.data || []).filter((s) => s.is_active)
     catalogParts.value = partsRes.data.data || []
 
-    selectedServices.value = (orderRes.data.services || []).map((s) => ({
-      service_id: s.id,
-      name: s.name,
-      hours_billed: Number(s.pivot?.hours_billed ?? s.labor_hours),
-      price: Number(s.pivot?.price ?? s.base_price),
-    }))
+    selectedServices.value = (orderRes.data.services || []).map((s) => {
+      const baseHours = Number(s.labor_hours || 1)
+      const basePrice = Number(s.base_price || 0)
+      return {
+        service_id: s.id,
+        name: s.name,
+        base_hours: baseHours > 0 ? baseHours : 1,
+        base_price: basePrice,
+        hours_billed: Number(s.pivot?.hours_billed ?? s.labor_hours),
+        price: Number(s.pivot?.price ?? s.base_price),
+      }
+    })
 
     selectedParts.value = (orderRes.data.parts || []).map((p) => ({
       part_id: p.id,
@@ -96,14 +102,28 @@ function addService() {
     return
   }
 
+  const baseHours = Number(svc.labor_hours || 1)
+  const basePrice = Number(svc.base_price || 0)
+
   error.value = ''
   selectedServices.value.push({
     service_id: svc.id,
     name: svc.name,
+    base_hours: baseHours > 0 ? baseHours : 1,
+    base_price: basePrice,
     hours_billed: Number(svc.labor_hours),
-    price: Number(svc.base_price),
+    price: basePrice,
   })
   addServiceId.value = ''
+}
+
+function updateServicePriceFromHours(item) {
+  const hours = Number(item.hours_billed || 0)
+  const baseHours = Number(item.base_hours || 1)
+  const basePrice = Number(item.base_price || 0)
+  if (baseHours > 0 && basePrice > 0) {
+    item.price = Number(((hours / baseHours) * basePrice).toFixed(2))
+  }
 }
 
 function addPart() {
@@ -229,7 +249,7 @@ watch(
             <div class="subpanel-head">
               <b>Services (Labor)</b>
               <div class="tools">
-                <select v-model="addServiceId" class="outline">
+                <select v-model="addServiceId" class="outline" @change="addService">
                   <option value="">Select service...</option>
                   <option v-for="s in catalogServices" :key="s.id" :value="s.id">
                     {{ s.name }} ({{ formatCurrency(s.base_price) }})
@@ -261,6 +281,7 @@ watch(
                         step="0.25"
                         min="0"
                         class="mini-input"
+                        @input="updateServicePriceFromHours(item)"
                       />
                     </td>
                     <td>
@@ -291,7 +312,7 @@ watch(
             <div class="subpanel-head">
               <b>Spare Parts Used</b>
               <div class="tools">
-                <select v-model="addPartId" class="outline">
+                <select v-model="addPartId" class="outline" @change="addPart">
                   <option value="">Select part...</option>
                   <option v-for="p in catalogParts" :key="p.id" :value="p.id">
                     {{ p.name }} ({{ p.sku }} · Stock: {{ p.stock_qty }})

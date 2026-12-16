@@ -43,6 +43,12 @@
           </td>
         </tr>
         <tr>
+          <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Preferred Mechanic</td>
+          <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">
+            {{ $repairOrder->mechanic?->full_name ?? 'Any available mechanic' }}
+          </td>
+        </tr>
+        <tr>
           <td style="padding:8px 0;color:#64748b;">Estimated Labor Total</td>
           <td style="padding:8px 0;font-weight:700;text-align:right;">
             PHP {{ number_format((float) $repairOrder->labor_total, 2) }}

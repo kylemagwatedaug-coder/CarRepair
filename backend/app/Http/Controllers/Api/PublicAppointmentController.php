@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\BookAppointmentRequest;
 use App\Mail\AppointmentBookedMail;
 use App\Models\Customer;
+use App\Models\Employee;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Vehicle;
@@ -38,6 +39,22 @@ class PublicAppointmentController extends Controller
             ->get(['id', 'name', 'labor_hours', 'base_price', 'description']);
 
         return response()->json(['data' => $services]);
+    }
+
+    public function mechanics(): JsonResponse
+    {
+        $mechanics = Employee::query()
+            ->where('status', 'Active')
+            ->where(function ($query) {
+                $query->where('position', 'like', '%Mechanic%')
+                    ->orWhere('position', 'like', '%Technician%')
+                    ->orWhere('position', 'like', '%Specialist%')
+                    ->orWhereHas('user', fn ($u) => $u->where('role', 'mechanic')->where('is_active', true));
+            })
+            ->orderBy('id')
+            ->get(['id', 'full_name', 'position']);
+
+        return response()->json(['data' => $mechanics]);
     }
 
     public function slots(Request $request): JsonResponse
@@ -89,6 +106,21 @@ class PublicAppointmentController extends Controller
             ]);
         }
 
+        $mechanicId = null;
+        if (! empty($data['mechanic_id'])) {
+            $mechanic = Employee::where('id', (int) $data['mechanic_id'])
+                ->where('status', 'Active')
+                ->first();
+
+            if (! $mechanic) {
+                throw ValidationException::withMessages([
+                    'mechanic_id' => ['Selected mechanic is currently unavailable.'],
+                ]);
+            }
+
+            $mechanicId = $mechanic->id;
+        }
+
         $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
         $normalizedPlate = strtoupper(trim($data['plate_no']));
         $normalizedEmail = strtolower(trim($data['email']));
@@ -96,7 +128,7 @@ class PublicAppointmentController extends Controller
             ? trim((string) $data['phone'])
             : null;
 
-        $order = DB::transaction(function () use ($data, $services, $appointmentAt, $normalizedPlate, $normalizedEmail, $normalizedPhone) {
+        $order = DB::transaction(function () use ($data, $services, $mechanicId, $appointmentAt, $normalizedPlate, $normalizedEmail, $normalizedPhone) {
             $slotCount = RepairOrder::where('appointment_at', $appointmentAt)
                 ->whereNotIn('status', ['Cancelled'])
                 ->lockForUpdate()
@@ -164,6 +196,7 @@ class PublicAppointmentController extends Controller
             $order = RepairOrder::create([
                 'customer_id' => $customer->id,
                 'vehicle_id' => $vehicle->id,
+                'mechanic_id' => $mechanicId,
                 'appointment_at' => $appointmentAt,
                 'status' => 'Pending',
                 'notes' => $data['notes'] ?? null,
@@ -180,7 +213,7 @@ class PublicAppointmentController extends Controller
 
             $order->services()->attach($syncData);
 
-            return $order->load(['customer', 'vehicle', 'services']);
+            return $order->load(['customer', 'vehicle', 'mechanic', 'services']);
         });
 
         $emailResult = $this->sendBookingReceivedEmail($order);
@@ -196,6 +229,7 @@ class PublicAppointmentController extends Controller
                 'service' => $serviceNames->implode(', '),
                 'services' => $serviceNames,
                 'labor_total' => $order->labor_total,
+                'mechanic' => $order->mechanic?->full_name,
                 'vehicle' => [
                     'plate_no' => $order->vehicle->plate_no,
                     'make' => $order->vehicle->make,
@@ -278,7 +312,7 @@ class PublicAppointmentController extends Controller
 
         return response()->json([
             'message' => 'Appointment rescheduled successfully.',
-            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'services'])),
+            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'mechanic', 'services'])),
         ]);
     }
 
@@ -298,7 +332,7 @@ class PublicAppointmentController extends Controller
             ? trim((string) $data['phone'])
             : null;
 
-        $orders = RepairOrder::with(['vehicle', 'services'])
+        $orders = RepairOrder::with(['vehicle', 'mechanic', 'services'])
             ->whereHas('vehicle', fn ($q) => $q->where('plate_no', $plate))
             ->whereHas('customer', function ($q) use ($email, $phone) {
                 if ($email !== null) {
@@ -324,6 +358,7 @@ class PublicAppointmentController extends Controller
             'status' => $order->status,
             'appointment_at' => $order->appointment_at?->toIso8601String(),
             'service' => $order->services->pluck('name')->implode(', ') ?: 'General Service',
+            'mechanic' => $order->mechanic?->full_name,
             'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
             'notes' => $order->notes,
         ];

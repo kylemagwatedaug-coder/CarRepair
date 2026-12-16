@@ -906,4 +906,40 @@ class CarRepairApiTest extends TestCase
             'status' => 'Unpaid',
         ])->assertStatus(422);
     }
+
+    public function test_public_mechanics_lists_six_seeded_mechanics_and_booking_persists_selected_mechanic(): void
+    {
+        $this->seed(\Database\Seeders\CarRepairDemoSeeder::class);
+
+        $mechanicsRes = $this->getJson('/api/public/mechanics')->assertOk();
+        $mechanics = $mechanicsRes->json('data');
+
+        $this->assertCount(6, $mechanics);
+
+        $chosen = collect($mechanics)->firstWhere('full_name', 'Marco Villanueva');
+        $this->assertNotNull($chosen);
+
+        $service = Service::firstOrFail();
+
+        $bookRes = $this->postJson('/api/public/appointments', [
+            'service_ids' => [$service->id],
+            'full_name' => 'Test Mechanic Picker',
+            'email' => 'picker@example.test',
+            'vehicle_make' => 'Honda',
+            'vehicle_model' => 'Civic',
+            'plate_no' => 'MCH-600',
+            'preferred_date' => now()->addDays(2)->toDateString(),
+            'time_slot' => '09:30',
+            'mechanic_id' => $chosen['id'],
+        ])->assertStatus(201);
+
+        $bookRes->assertJsonPath('data.mechanic', 'Marco Villanueva');
+
+        $orderId = $bookRes->json('data.id');
+        $this->assertSame($chosen['id'], RepairOrder::find($orderId)?->mechanic_id);
+
+        $this->getJson('/api/public/appointments?plate_no=MCH-600&email=picker@example.test')
+            ->assertOk()
+            ->assertJsonPath('data.0.mechanic', 'Marco Villanueva');
+    }
 }

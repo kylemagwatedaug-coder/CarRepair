@@ -21,6 +21,7 @@ Route::get('/health', function () {
 
 Route::prefix('public')->group(function () {
     Route::get('/services', [PublicAppointmentController::class, 'services']);
+    Route::get('/mechanics', [PublicAppointmentController::class, 'mechanics']);
     Route::get('/appointments/slots', [PublicAppointmentController::class, 'slots']);
     Route::post('/appointments', [PublicAppointmentController::class, 'store'])->middleware('throttle:20,1');
     Route::get('/appointments', [PublicAppointmentController::class, 'lookup'])->middleware('throttle:30,1');

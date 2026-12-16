@@ -34,6 +34,7 @@ const servicePhotoModules = import.meta.glob(
 
 const services = ref([])
 const servicesLoading = ref(true)
+const mechanics = ref([])
 const slots = ref([])
 const slotsLoading = ref(false)
 const submitting = ref(false)
@@ -78,6 +79,7 @@ const form = reactive({
   plate_no: '',
   preferred_date: today,
   time_slot: '',
+  mechanic_id: '',
   notes: '',
 })
 
@@ -221,6 +223,15 @@ async function loadServices() {
   }
 }
 
+async function loadMechanics() {
+  try {
+    const { data } = await api.get('/public/mechanics')
+    mechanics.value = data.data || []
+  } catch {
+    mechanics.value = []
+  }
+}
+
 async function loadSlots() {
   if (!form.preferred_date) return
   slotsLoading.value = true
@@ -248,6 +259,7 @@ async function submitAppointment() {
   try {
     const { data } = await api.post('/public/appointments', {
       ...form,
+      mechanic_id: form.mechanic_id ? Number(form.mechanic_id) : null,
       notes: form.notes.trim() || null,
     })
     confirmation.value = data.data
@@ -412,6 +424,7 @@ watch(
 
 onMounted(() => {
   loadServices()
+  loadMechanics()
   loadSlots()
 })
 </script>
@@ -870,6 +883,17 @@ onMounted(() => {
               </div>
 
               <div class="field mt-2">
+                <label for="appt-mechanic">Preferred Mechanic (Optional)</label>
+                <select id="appt-mechanic" v-model="form.mechanic_id">
+                  <option value="">Any available mechanic</option>
+                  <option v-for="mech in mechanics" :key="mech.id" :value="mech.id">
+                    {{ mech.full_name }} — {{ mech.position }}
+                  </option>
+                </select>
+                <span v-if="fieldErrors.mechanic_id" class="field-error">{{ fieldErrors.mechanic_id[0] }}</span>
+              </div>
+
+              <div class="field mt-2">
                 <label for="appt-notes">Additional Notes (Optional)</label>
                 <textarea
                   id="appt-notes"
@@ -900,6 +924,7 @@ onMounted(() => {
               <div><small>SERVICE</small><b>{{ confirmation.service }}</b></div>
               <div><small>STATUS</small><span class="badge warn">{{ confirmation.status }}</span></div>
               <div><small>SCHEDULE</small><b>{{ formatSlotTime(confirmation.appointment_at) }}</b></div>
+              <div><small>MECHANIC</small><b>{{ confirmation.mechanic || 'Any available mechanic' }}</b></div>
               <div>
                 <small>VEHICLE</small>
                 <b>
@@ -1013,6 +1038,7 @@ onMounted(() => {
                   <th>REFERENCE</th>
                   <th>SERVICE</th>
                   <th>VEHICLE</th>
+                  <th>MECHANIC</th>
                   <th>SCHEDULE</th>
                   <th>STATUS</th>
                   <th>ACTIONS</th>
@@ -1023,6 +1049,7 @@ onMounted(() => {
                   <td><b>{{ item.reference }}</b></td>
                   <td>{{ item.service }}</td>
                   <td>{{ item.vehicle }}</td>
+                  <td>{{ item.mechanic || 'Unassigned' }}</td>
                   <td>{{ formatSlotTime(item.appointment_at) }}</td>
                   <td><span class="badge" :class="item.status === 'Confirmed' || item.status === 'Completed' ? 'good' : item.status === 'Ready for Pickup' || item.status === 'Quality Check' ? 'blue' : item.status === 'Cancelled' ? 'muted' : 'warn'">{{ item.status }}</span></td>
                   <td>

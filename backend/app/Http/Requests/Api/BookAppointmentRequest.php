@@ -28,6 +28,7 @@ class BookAppointmentRequest extends FormRequest
             'plate_no' => ['required', 'string', 'max:30'],
             'preferred_date' => ['required', 'date', 'after_or_equal:today'],
             'time_slot' => ['required', Rule::in(self::TIME_SLOTS)],
+            'mechanic_id' => ['nullable', 'integer', 'exists:employees,id'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }

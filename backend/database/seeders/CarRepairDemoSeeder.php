@@ -29,16 +29,6 @@ class CarRepairDemoSeeder extends Seeder
             ]
         );
 
-        $mechanicUser = User::firstOrCreate(
-            ['email' => 'ramon@carrepair.local'],
-            [
-                'name' => 'Ramon Dela Cruz',
-                'password' => Hash::make('password'),
-                'role' => 'mechanic',
-                'is_active' => true,
-            ]
-        );
-
         Employee::firstOrCreate(
             ['email' => 'admin@carrepair.local'],
             [
@@ -51,17 +41,77 @@ class CarRepairDemoSeeder extends Seeder
             ]
         );
 
-        $mechanic = Employee::firstOrCreate(
-            ['email' => 'ramon@carrepair.local'],
+        $mechanicsData = [
             [
-                'user_id' => $mechanicUser->id,
+                'email' => 'ramon@carrepair.local',
                 'full_name' => 'Ramon Dela Cruz',
                 'phone' => '09170000002',
                 'position' => 'Senior Mechanic',
                 'hire_date' => '2025-03-01',
-                'status' => 'Active',
-            ]
-        );
+            ],
+            [
+                'email' => 'marco@carrepair.local',
+                'full_name' => 'Marco Villanueva',
+                'phone' => '09170000003',
+                'position' => 'Engine & Transmission Mechanic',
+                'hire_date' => '2025-04-10',
+            ],
+            [
+                'email' => 'allan@carrepair.local',
+                'full_name' => 'Allan Bautista',
+                'phone' => '09170000004',
+                'position' => 'Brake & Suspension Specialist',
+                'hire_date' => '2025-05-15',
+            ],
+            [
+                'email' => 'dennis@carrepair.local',
+                'full_name' => 'Dennis Navarro',
+                'phone' => '09170000005',
+                'position' => 'Auto Electrical Technician',
+                'hire_date' => '2025-06-01',
+            ],
+            [
+                'email' => 'joel@carrepair.local',
+                'full_name' => 'Joel Mendoza',
+                'phone' => '09170000006',
+                'position' => 'Aircon & Diagnostics Mechanic',
+                'hire_date' => '2025-07-12',
+            ],
+            [
+                'email' => 'carlo@carrepair.local',
+                'full_name' => 'Carlo Aquino',
+                'phone' => '09170000007',
+                'position' => 'General Service Mechanic',
+                'hire_date' => '2025-08-20',
+            ],
+        ];
+
+        $mechanics = [];
+        foreach ($mechanicsData as $data) {
+            $mechUser = User::firstOrCreate(
+                ['email' => $data['email']],
+                [
+                    'name' => $data['full_name'],
+                    'password' => Hash::make('password'),
+                    'role' => 'mechanic',
+                    'is_active' => true,
+                ]
+            );
+
+            $mechanics[] = Employee::firstOrCreate(
+                ['email' => $data['email']],
+                [
+                    'user_id' => $mechUser->id,
+                    'full_name' => $data['full_name'],
+                    'phone' => $data['phone'],
+                    'position' => $data['position'],
+                    'hire_date' => $data['hire_date'],
+                    'status' => 'Active',
+                ]
+            );
+        }
+
+        $mechanic = $mechanics[0];
 
         $customer1 = Customer::firstOrCreate(
             ['email' => 'miguel.santos@example.test'],
