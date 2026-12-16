@@ -12,7 +12,7 @@ const api = axios.create({
     Accept: 'application/json',
     'Content-Type': 'application/json',
   },
-  timeout: 15000,
+  timeout: 30000,
 })
 
 api.interceptors.request.use((config) => {
@@ -36,6 +36,9 @@ api.interceptors.response.use(
 export function formatApiError(error, fallback = 'Request failed') {
   if (error?.response?.data?.message) {
     return error.response.data.message
+  }
+  if (error?.code === 'ECONNABORTED') {
+    return 'The request timed out while waiting for the server. Please refresh to check if your update was already saved before trying again.'
   }
   if (error?.code === 'ERR_NETWORK' || [502, 503, 504].includes(error?.response?.status)) {
     return 'Cannot connect to the workshop server right now. Please make sure the server is running.'
