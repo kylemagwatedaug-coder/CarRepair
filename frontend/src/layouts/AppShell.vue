@@ -10,7 +10,6 @@ import {
   Package,
   Wallet,
   ChartNoAxesCombined,
-  ExternalLink,
   KeyRound,
   LogOut,
   X,
@@ -137,14 +136,8 @@ async function handleLogout() {
         </div>
 
         <div class="side-foot">
-          <span class="flex items-center gap-2">
-            <span class="live-dot" :class="{ offline: !apiOnline }" />
-            <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
-          </span>
-          <RouterLink to="/" class="side-portal-link" title="Open Customer Booking Portal">
-            <span>Booking Portal</span>
-            <ExternalLink class="w-3 h-3" />
-          </RouterLink>
+          <span class="live-dot" :class="{ offline: !apiOnline }" />
+          <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
         </div>
       </div>
     </aside>
