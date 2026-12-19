@@ -175,6 +175,7 @@ export const moduleDefinitions = {
         createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         deleteRoles: ['admin', 'manager'],
+        supportsVehicleHistory: true,
         columns: [
           { key: 'plate_no', label: 'Plate Number', subKey: 'vin' },
           {

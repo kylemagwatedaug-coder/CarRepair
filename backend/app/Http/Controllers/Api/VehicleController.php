@@ -28,7 +28,14 @@ class VehicleController extends ApiController
     {
         Gate::authorize('view', $vehicle);
 
-        return response()->json($vehicle->load('customer', 'repairOrders'));
+        return response()->json(
+            $vehicle->load([
+                'customer',
+                'repairOrders' => fn ($q) => $q
+                    ->with(['mechanic', 'services', 'parts', 'invoice'])
+                    ->orderByDesc('id'),
+            ])
+        );
     }
 
     public function update(SaveVehicleRequest $request, Vehicle $vehicle): JsonResponse

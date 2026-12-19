@@ -204,7 +204,27 @@ a {
   color: #aeb8c7;
   display: flex;
   align-items: center;
-  gap: 9px;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.side-portal-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #d6dde8;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #ffffff0a;
+  border: 1px solid #ffffff14;
+}
+
+.side-portal-link:hover {
+  color: #fff;
+  border-color: var(--red);
+  background: #e4473226;
 }
 
 .live-dot {

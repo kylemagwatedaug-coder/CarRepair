@@ -1041,4 +1041,21 @@ class CarRepairApiTest extends TestCase
 
         Mail::assertQueued(AppointmentConfirmedMail::class);
     }
+
+    public function test_vehicle_show_returns_detailed_repair_history(): void
+    {
+        $this->seed(\Database\Seeders\CarRepairDemoSeeder::class);
+        $admin = User::where('role', 'admin')->firstOrFail();
+        Sanctum::actingAs($admin);
+
+        $vehicle = Vehicle::where('plate_no', 'DEF-5678')->firstOrFail();
+
+        $this->getJson("/api/vehicles/{$vehicle->id}")
+            ->assertOk()
+            ->assertJsonPath('plate_no', 'DEF-5678')
+            ->assertJsonPath('customer.full_name', 'Angela Reyes')
+            ->assertJsonPath('repair_orders.0.mechanic.full_name', 'Ramon Dela Cruz')
+            ->assertJsonPath('repair_orders.0.services.0.name', 'Oil Change')
+            ->assertJsonPath('repair_orders.0.invoice.status', 'Paid');
+    }
 }

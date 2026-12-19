@@ -21,7 +21,7 @@ import {
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
-import { formatCurrency, moduleDefinitions, PAYMENT_METHODS, REPAIR_STATUSES } from '@/config/modules'
+import { formatCurrency, formatDate, formatInvoiceStatus, moduleDefinitions, PAYMENT_METHODS, REPAIR_STATUSES } from '@/config/modules'
 import { getEmailSuggestion } from '@/utils/emailSuggestion'
 import RepairOrderItemsModal from '@/components/RepairOrderItemsModal.vue'
 import InvoiceReceiptModal from '@/components/InvoiceReceiptModal.vue'
@@ -136,6 +136,29 @@ const receiptInvoiceId = ref(null)
 
 const reverseModalRow = ref(null)
 const reverseReason = ref('')
+
+const vehicleHistoryRow = ref(null)
+const vehicleHistoryData = ref(null)
+const vehicleHistoryLoading = ref(false)
+
+const vehicleHistoryStats = computed(() => {
+  const orders = vehicleHistoryData.value?.repair_orders || []
+  const completed = orders.filter((o) => o.status === 'Completed').length
+  const totalSpent = orders
+    .filter((o) => o.status !== 'Cancelled')
+    .reduce((sum, o) => {
+      const amount = o.invoice
+        ? Number(o.invoice.total || 0)
+        : Number(o.labor_total || 0) + Number(o.parts_total || 0)
+      return sum + amount
+    }, 0)
+
+  return {
+    totalJobs: orders.length,
+    completed,
+    totalSpent,
+  }
+})
 
 // Row 3-dots action menu
 const openMenuRow = ref(null)
@@ -727,6 +750,20 @@ function openReverseModal(row) {
   formError.value = ''
 }
 
+async function openVehicleHistoryModal(row) {
+  vehicleHistoryRow.value = row
+  vehicleHistoryData.value = null
+  vehicleHistoryLoading.value = true
+  try {
+    const { data } = await api.get(`/vehicles/${row.id}`)
+    vehicleHistoryData.value = data
+  } catch {
+    vehicleHistoryData.value = null
+  } finally {
+    vehicleHistoryLoading.value = false
+  }
+}
+
 async function saveReversal() {
   if (!reverseModalRow.value) return
   saving.value = true
@@ -1001,6 +1038,17 @@ watch(
                 >
                   <Banknote class="w-3.5 h-3.5" />
                   Pay Now
+                </button>
+
+                <button
+                  v-if="activeTab.supportsVehicleHistory"
+                  type="button"
+                  class="icon-btn"
+                  title="View repair & service history"
+                  @click="openVehicleHistoryModal(row)"
+                >
+                  <Clock class="w-3.5 h-3.5" />
+                  History
                 </button>
 
                 <button
@@ -1597,6 +1645,115 @@ watch(
         <button type="submit" class="primary" :disabled="saving">Confirm Reversal</button>
       </div>
     </form>
+  </div>
+
+  <!-- Vehicle Service History Modal -->
+  <div v-if="vehicleHistoryRow" class="modal-backdrop" @click.self="vehicleHistoryRow = null">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3>
+            Service History — {{ vehicleHistoryRow.make }} {{ vehicleHistoryRow.model }}
+            ({{ vehicleHistoryRow.plate_no }})
+          </h3>
+          <small class="text-xs text-slate-500">
+            Owner: {{ vehicleHistoryRow.customer?.full_name || '—' }} ·
+            Mileage: {{ vehicleHistoryRow.mileage ?? 0 }} km
+          </small>
+        </div>
+        <button type="button" class="icon-btn" @click="vehicleHistoryRow = null">
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <div class="modal-body space-y-3">
+        <div v-if="vehicleHistoryLoading" class="empty">Loading service history...</div>
+
+        <template v-else-if="vehicleHistoryData">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <div class="text-slate-500">Total Repairs</div>
+              <strong class="text-base text-slate-900">{{ vehicleHistoryStats.totalJobs }}</strong>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <div class="text-slate-500">Completed Jobs</div>
+              <strong class="text-base text-emerald-700">{{ vehicleHistoryStats.completed }}</strong>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <div class="text-slate-500">Total Billed / Estimated</div>
+              <strong class="text-base text-slate-900">{{ formatCurrency(vehicleHistoryStats.totalSpent) }}</strong>
+            </div>
+          </div>
+
+          <div
+            v-if="!vehicleHistoryData.repair_orders?.length"
+            class="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500"
+          >
+            No repair orders recorded for this vehicle yet.
+          </div>
+
+          <div v-else class="space-y-2.5 max-h-[52vh] overflow-y-auto pr-1">
+            <div
+              v-for="order in vehicleHistoryData.repair_orders"
+              :key="order.id"
+              class="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <strong class="text-sm text-slate-900">RO-{{ String(order.id).padStart(4, '0') }}</strong>
+                  <span class="badge" :class="badgeClass(order.status)">{{ order.status }}</span>
+                </div>
+                <span class="text-slate-500">
+                  {{ formatDate(order.appointment_at || order.opened_at || order.created_at) }}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600">
+                <div>
+                  <span class="text-slate-400">Mechanic:</span>
+                  <strong class="text-slate-800 ml-1">{{ order.mechanic?.full_name || 'Unassigned' }}</strong>
+                </div>
+                <div class="sm:text-right">
+                  <span class="text-slate-400">Amount:</span>
+                  <strong class="text-slate-900 ml-1">
+                    {{
+                      formatCurrency(
+                        order.invoice
+                          ? order.invoice.total
+                          : Number(order.labor_total || 0) + Number(order.parts_total || 0)
+                      )
+                    }}
+                  </strong>
+                  <span v-if="order.invoice" class="ml-1.5 text-[11px] font-semibold text-slate-500">
+                    (INV-{{ String(order.invoice.id).padStart(4, '0') }} · {{ formatInvoiceStatus(order.invoice.status) }})
+                  </span>
+                </div>
+              </div>
+
+              <div v-if="order.services?.length" class="text-slate-700">
+                <span class="text-slate-400">Services:</span>
+                {{ order.services.map((s) => s.name).join(', ') }}
+              </div>
+
+              <div v-if="order.parts?.length" class="text-slate-700">
+                <span class="text-slate-400">Parts Used:</span>
+                {{ order.parts.map((p) => `${p.name} (×${p.pivot?.quantity ?? 1})`).join(', ') }}
+              </div>
+
+              <div v-if="order.diagnosis || order.notes" class="text-[11px] text-slate-500 border-t border-slate-100 pt-1.5">
+                {{ order.diagnosis || order.notes }}
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <div v-else class="alert-banner">Unable to load vehicle service history.</div>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="outline" @click="vehicleHistoryRow = null">Close</button>
+      </div>
+    </div>
   </div>
 
   <RepairOrderItemsModal

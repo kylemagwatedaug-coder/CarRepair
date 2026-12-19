@@ -10,6 +10,7 @@ import {
   Package,
   Wallet,
   ChartNoAxesCombined,
+  ExternalLink,
   LogOut,
 } from 'lucide-vue-next'
 import api from '@/services/api'
@@ -85,8 +86,14 @@ async function handleLogout() {
         </div>
 
         <div class="side-foot">
-          <span class="live-dot" :class="{ offline: !apiOnline }" />
-          <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
+          <span class="flex items-center gap-2">
+            <span class="live-dot" :class="{ offline: !apiOnline }" />
+            <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
+          </span>
+          <RouterLink to="/" class="side-portal-link" title="Open Customer Booking Portal">
+            <span>Booking Portal</span>
+            <ExternalLink class="w-3 h-3" />
+          </RouterLink>
         </div>
       </div>
     </aside>
