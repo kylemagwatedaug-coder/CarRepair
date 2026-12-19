@@ -126,11 +126,80 @@ a {
   border-left: 3px solid var(--red);
 }
 
-.side-foot {
+.side-bottom {
   margin-top: auto;
+  display: grid;
+  gap: 8px;
+}
+
+.side-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: #ffffff0c;
+  border: 1px solid #ffffff17;
+}
+
+.side-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #fce8e4;
+  color: #c83c2b;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.side-user-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.side-user-info b {
+  font-size: 11px;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-user-info small {
+  font-size: 9px;
+  color: #9da7b7;
+  text-transform: capitalize;
+}
+
+.side-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #ffffff1f;
+  background: #ffffff08;
+  color: #d6dde8;
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.side-logout:hover {
+  border-color: var(--red);
+  background: #e4473226;
+  color: #fff;
+}
+
+.side-foot {
   border: 1px solid #ffffff17;
   border-radius: 9px;
-  padding: 13px;
+  padding: 10px 12px;
   font-size: 10px;
   color: #aeb8c7;
   display: flex;
@@ -1075,6 +1144,9 @@ td small {
   .nav-caption,
   .side-foot {
     display: none;
+  }
+  .side-bottom {
+    margin-top: 10px;
   }
   .brand {
     border: 0;

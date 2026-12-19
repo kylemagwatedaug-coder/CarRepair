@@ -10,7 +10,6 @@ import {
   Package,
   Wallet,
   ChartNoAxesCombined,
-  Search,
   LogOut,
 } from 'lucide-vue-next'
 import api from '@/services/api'
@@ -21,7 +20,6 @@ const router = useRouter()
 const auth = useAuthStore()
 
 const apiOnline = ref(true)
-const globalSearch = ref('')
 
 const nav = [
   ['Dashboard', '/dashboard', LayoutDashboard],
@@ -41,16 +39,6 @@ onMounted(async () => {
     apiOnline.value = false
   }
 })
-
-function submitSearch() {
-  const term = globalSearch.value.trim()
-  if (!term) return
-  if (route.path === '/dashboard' || route.path === '/reports') {
-    router.push({ path: '/repairs', query: { search: term } })
-  } else {
-    router.push({ path: route.path, query: { search: term } })
-  }
-}
 
 async function handleLogout() {
   await auth.logout()
@@ -83,40 +71,27 @@ async function handleLogout() {
         </RouterLink>
       </nav>
 
-      <div class="side-foot">
-        <span class="live-dot" :class="{ offline: !apiOnline }" />
-        <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
+      <div class="side-bottom">
+        <div class="side-user">
+          <span class="side-avatar">{{ auth.initials }}</span>
+          <div class="side-user-info">
+            <b>{{ auth.user?.name || 'Staff User' }}</b>
+            <small>{{ auth.user?.role || 'staff' }}</small>
+          </div>
+          <button type="button" class="side-logout" title="Sign out" @click="handleLogout">
+            <LogOut class="w-3.5 h-3.5" />
+            <span>Sign out</span>
+          </button>
+        </div>
+
+        <div class="side-foot">
+          <span class="live-dot" :class="{ offline: !apiOnline }" />
+          <span>{{ apiOnline ? 'System online' : 'System offline' }}</span>
+        </div>
       </div>
     </aside>
 
     <main class="main">
-      <header class="topbar">
-        <div>
-          <small>CARREPAIR / WORKSPACE</small>
-          <h1>{{ route.meta.title || 'Dashboard' }}</h1>
-        </div>
-
-        <div class="top-actions">
-          <form class="search" @submit.prevent="submitSearch">
-            <Search />
-            <input v-model="globalSearch" placeholder="Search records..." />
-          </form>
-
-          <div class="user">
-            <span>{{ auth.initials }}</span>
-            <div>
-              <b>{{ auth.user?.name || 'Staff User' }}</b>
-              <small>{{ auth.user?.role || 'staff' }}</small>
-            </div>
-          </div>
-
-          <button type="button" class="logout-btn" @click="handleLogout">
-            <LogOut class="w-3.5 h-3.5" />
-            Sign out
-          </button>
-        </div>
-      </header>
-
       <section class="content">
         <RouterView />
       </section>
