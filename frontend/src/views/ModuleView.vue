@@ -22,6 +22,7 @@ import {
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, moduleDefinitions, PAYMENT_METHODS, REPAIR_STATUSES } from '@/config/modules'
+import { getEmailSuggestion } from '@/utils/emailSuggestion'
 import RepairOrderItemsModal from '@/components/RepairOrderItemsModal.vue'
 import InvoiceReceiptModal from '@/components/InvoiceReceiptModal.vue'
 
@@ -603,6 +604,13 @@ async function saveStatus() {
   }
 }
 
+const confirmModalAvailableMechanics = computed(() =>
+  (relationOptions['/employees/mechanics'] || []).filter((emp) => emp.available)
+)
+const confirmModalUnavailableMechanics = computed(() =>
+  (relationOptions['/employees/mechanics'] || []).filter((emp) => !emp.available)
+)
+
 async function openConfirmModal(row) {
   confirmModalRow.value = row
   confirmMechanicId.value = row.mechanic_id || ''
@@ -612,13 +620,17 @@ async function openConfirmModal(row) {
   confirmPaymentMethod.value = 'Cash'
   confirmPaymentRef.value = ''
   formError.value = ''
-  if (!relationOptions['/employees']?.length) {
-    try {
-      const { data } = await api.get('/employees', { params: { per_page: 100 } })
-      relationOptions['/employees'] = data.data || []
-    } catch {
-      relationOptions['/employees'] = []
+  try {
+    const params = {}
+    if (row.appointment_at) {
+      const normalized = String(row.appointment_at).replace('T', ' ')
+      params.date = normalized.slice(0, 10)
+      params.time_slot = normalized.slice(11, 16)
     }
+    const { data } = await api.get('/employees/mechanics', { params })
+    relationOptions['/employees/mechanics'] = data.data || []
+  } catch {
+    relationOptions['/employees/mechanics'] = []
   }
 }
 
@@ -1110,6 +1122,7 @@ watch(
                   v-for="item in filteredOptions(field)"
                   :key="item.id"
                   :value="item.id"
+                  :disabled="field.optionDisabled ? field.optionDisabled(item, formState[field.name]) : false"
                 >
                   {{ field.optionLabel(item) }}
                 </option>
@@ -1204,6 +1217,23 @@ watch(
             <span v-if="fieldErrors[field.name]" class="field-error">
               {{ fieldErrors[field.name][0] }}
             </span>
+
+            <div
+              v-if="field.type === 'email' && getEmailSuggestion(formState[field.name])"
+              class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900"
+            >
+              <span>
+                Did you mean
+                <strong>{{ getEmailSuggestion(formState[field.name]).suggestedEmail }}</strong>?
+              </span>
+              <button
+                type="button"
+                class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:border-amber-600"
+                @click="formState[field.name] = getEmailSuggestion(formState[field.name]).suggestedEmail"
+              >
+                Use @{{ getEmailSuggestion(formState[field.name]).suggestedDomain }}
+              </button>
+            </div>
 
             <div
               v-if="field.name === 'repair_order_id' && selectedInvoiceOrder && invoicePreview"
@@ -1361,9 +1391,21 @@ watch(
           <label for="confirm-mechanic">Assign Mechanic</label>
           <select id="confirm-mechanic" v-model="confirmMechanicId">
             <option value="">Assign later</option>
-            <option v-for="emp in relationOptions['/employees'] || []" :key="emp.id" :value="emp.id">
-              {{ emp.full_name }} ({{ emp.position }})
-            </option>
+            <optgroup v-if="confirmModalAvailableMechanics.length" label="Available Mechanics">
+              <option v-for="emp in confirmModalAvailableMechanics" :key="emp.id" :value="emp.id">
+                {{ emp.full_name }} — {{ emp.position }} (Available)
+              </option>
+            </optgroup>
+            <optgroup v-if="confirmModalUnavailableMechanics.length" label="Not Available Mechanics">
+              <option
+                v-for="emp in confirmModalUnavailableMechanics"
+                :key="emp.id"
+                :value="emp.id"
+                :disabled="String(emp.id) !== String(confirmMechanicId)"
+              >
+                {{ emp.full_name }} — {{ emp.position }} ({{ emp.availability_label || 'Not Available' }})
+              </option>
+            </optgroup>
           </select>
         </div>
 

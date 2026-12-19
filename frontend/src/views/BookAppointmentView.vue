@@ -23,6 +23,7 @@ import {
 import api, { formatApiError } from '@/services/api'
 import { formatCurrency } from '@/config/modules'
 import { vehicleMakes, vehicleModelsByMake } from '@/config/vehicleCatalog'
+import { getEmailSuggestion } from '@/utils/emailSuggestion'
 
 const today = new Date().toISOString().slice(0, 10)
 
@@ -94,6 +95,8 @@ const unavailableMechanics = computed(() => mechanics.value.filter((m) => !m.ava
 const selectedMechanic = computed(() =>
   mechanics.value.find((m) => String(m.id) === String(form.mechanic_id)) || null
 )
+
+const customerEmailSuggestion = computed(() => getEmailSuggestion(form.email))
 
 const totalEstimate = computed(() =>
   selectedServices.value.reduce((sum, s) => sum + Number(s.base_price || 0), 0)
@@ -809,6 +812,21 @@ onMounted(async () => {
                 <div class="field">
                   <label for="cust-email">Email Address (Gmail) <em>*</em></label>
                   <input id="cust-email" v-model="form.email" type="email" placeholder="example@gmail.com" required />
+                  <div
+                    v-if="customerEmailSuggestion"
+                    class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900"
+                  >
+                    <span>
+                      Did you mean <strong>{{ customerEmailSuggestion.suggestedEmail }}</strong>?
+                    </span>
+                    <button
+                      type="button"
+                      class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:border-amber-600"
+                      @click="form.email = customerEmailSuggestion.suggestedEmail"
+                    >
+                      Use @{{ customerEmailSuggestion.suggestedDomain }}
+                    </button>
+                  </div>
                   <span v-if="fieldErrors.email" class="field-error">{{ fieldErrors.email[0] }}</span>
                 </div>
               </div>

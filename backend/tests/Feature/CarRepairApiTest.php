@@ -982,6 +982,14 @@ class CarRepairApiTest extends TestCase
             'mechanic_id' => $chosen['id'],
         ])->assertStatus(422);
 
+        // Staff /employees/mechanics excludes Admin User and reports the same availability list
+        $admin = User::where('role', 'admin')->firstOrFail();
+        Sanctum::actingAs($admin);
+        $staffMechs = collect($this->getJson("/api/employees/mechanics?date={$todayDate}&time_slot=11:00")->assertOk()->json('data'));
+        $this->assertCount(10, $staffMechs);
+        $this->assertNull($staffMechs->firstWhere('full_name', 'Admin User'));
+        $this->assertSame('Not Available (In Progress)', $staffMechs->firstWhere('full_name', 'Ramon Dela Cruz')['availability_label']);
+
         $this->getJson('/api/public/appointments?plate_no=MCH-600&email=picker@example.test')
             ->assertOk()
             ->assertJsonPath('data.0.mechanic', 'Marco Villanueva');

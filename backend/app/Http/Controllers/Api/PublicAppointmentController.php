@@ -46,35 +46,9 @@ class PublicAppointmentController extends Controller
         $date = is_string($request->query('date')) ? $request->query('date') : null;
         $timeSlot = is_string($request->query('time_slot')) ? $request->query('time_slot') : null;
 
-        $slotBookedIds = $this->bookedMechanicIdsForSlot($date, $timeSlot);
-        $inProgressIds = $this->inProgressMechanicIdsForDate($date);
-
-        $mechanics = Employee::query()
-            ->where(function ($query) {
-                $query->where('position', 'like', '%Mechanic%')
-                    ->orWhere('position', 'like', '%Technician%')
-                    ->orWhere('position', 'like', '%Specialist%')
-                    ->orWhere('position', 'like', '%Services%')
-                    ->orWhereHas('user', fn ($u) => $u->where('role', 'mechanic'));
-            })
-            ->orderBy('id')
-            ->get(['id', 'full_name', 'position', 'status'])
-            ->map(function (Employee $emp) use ($slotBookedIds, $inProgressIds) {
-                $reason = $this->mechanicUnavailableReason($emp, $slotBookedIds, $inProgressIds);
-                $available = $reason === null;
-
-                return [
-                    'id' => $emp->id,
-                    'full_name' => $emp->full_name,
-                    'position' => $emp->position,
-                    'status' => $emp->status,
-                    'available' => $available,
-                    'availability_label' => $available ? 'Available' : $reason,
-                ];
-            })
-            ->values();
-
-        return response()->json(['data' => $mechanics]);
+        return response()->json([
+            'data' => Employee::availabilityList($date, $timeSlot),
+        ]);
     }
 
     public function slots(Request $request): JsonResponse
@@ -129,11 +103,14 @@ class PublicAppointmentController extends Controller
         $appointmentAt = Carbon::parse("{$data['preferred_date']} {$data['time_slot']}:00");
         $mechanicId = null;
         if (! empty($data['mechanic_id'])) {
-            $mechanic = Employee::where('id', (int) $data['mechanic_id'])->first();
-            $slotBookedIds = $this->bookedMechanicIdsForSlot($data['preferred_date'], $data['time_slot']);
-            $inProgressIds = $this->inProgressMechanicIdsForDate($data['preferred_date']);
+            $mechanic = Employee::query()
+                ->mechanicsOnly()
+                ->where('id', (int) $data['mechanic_id'])
+                ->first();
+            $slotBookedIds = Employee::bookedIdsForSlot($data['preferred_date'], $data['time_slot']);
+            $inProgressIds = Employee::inProgressIdsForDate($data['preferred_date']);
 
-            if (! $mechanic || $this->mechanicUnavailableReason($mechanic, $slotBookedIds, $inProgressIds) !== null) {
+            if (! $mechanic || $mechanic->unavailableReason($slotBookedIds, $inProgressIds) !== null) {
                 throw ValidationException::withMessages([
                     'mechanic_id' => ['Selected mechanic is not available for the chosen schedule.'],
                 ]);
@@ -381,57 +358,6 @@ class PublicAppointmentController extends Controller
             'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
             'notes' => $order->notes,
         ];
-    }
-
-    private function bookedMechanicIdsForSlot(?string $date, ?string $timeSlot): array
-    {
-        if (! $date || ! $timeSlot || ! in_array($timeSlot, BookAppointmentRequest::TIME_SLOTS, true)) {
-            return [];
-        }
-
-        try {
-            $slotAt = Carbon::parse("{$date} {$timeSlot}:00");
-        } catch (Throwable) {
-            return [];
-        }
-
-        return RepairOrder::query()
-            ->where('appointment_at', $slotAt)
-            ->whereNotNull('mechanic_id')
-            ->whereNotIn('status', ['Cancelled', 'Completed'])
-            ->pluck('mechanic_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-    }
-
-    private function inProgressMechanicIdsForDate(?string $date): array
-    {
-        $targetDate = $date ?: now()->toDateString();
-        if ($targetDate !== now()->toDateString()) {
-            return [];
-        }
-
-        return RepairOrder::query()
-            ->whereNotNull('mechanic_id')
-            ->whereIn('status', ['Diagnosing', 'Waiting Approval', 'In Progress', 'Quality Check'])
-            ->pluck('mechanic_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-    }
-
-    private function mechanicUnavailableReason(Employee $emp, array $slotBookedIds, array $inProgressIds): ?string
-    {
-        if ($emp->status !== 'Active') {
-            return 'Not Available (Inactive)';
-        }
-        if (in_array((int) $emp->id, $slotBookedIds, true)) {
-            return 'Not Available (Booked)';
-        }
-        if (in_array((int) $emp->id, $inProgressIds, true)) {
-            return 'Not Available (In Progress)';
-        }
-
-        return null;
     }
 
     private function ensurePublicOwnership(RepairOrder $order, array $data): void

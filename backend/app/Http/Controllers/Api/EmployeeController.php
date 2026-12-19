@@ -17,6 +17,18 @@ class EmployeeController extends ApiController
         return $this->list(Employee::with('user'), $request);
     }
 
+    public function mechanics(Request $request): JsonResponse
+    {
+        Gate::authorize('viewAny', Employee::class);
+
+        $date = is_string($request->query('date')) ? $request->query('date') : null;
+        $timeSlot = is_string($request->query('time_slot')) ? $request->query('time_slot') : null;
+
+        return response()->json([
+            'data' => Employee::availabilityList($date, $timeSlot),
+        ]);
+    }
+
     public function store(SaveEmployeeRequest $request): JsonResponse
     {
         Gate::authorize('create', Employee::class);

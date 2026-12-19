@@ -36,6 +36,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
 
     Route::apiResource('users', UserController::class);
+    Route::get('/employees/mechanics', [EmployeeController::class, 'mechanics']);
     Route::apiResource('employees', EmployeeController::class);
     Route::apiResource('customers', CustomerController::class);
     Route::apiResource('vehicles', VehicleController::class);

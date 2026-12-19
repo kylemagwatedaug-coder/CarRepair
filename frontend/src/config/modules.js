@@ -310,8 +310,11 @@ export const moduleDefinitions = {
             name: 'mechanic_id',
             label: 'Assigned Mechanic',
             type: 'select',
-            optionEndpoint: '/employees',
-            optionLabel: (item) => `${item.full_name} (${item.position})`,
+            optionEndpoint: '/employees/mechanics',
+            optionDisabled: (item, currentVal) =>
+              item.available === false && String(item.id) !== String(currentVal ?? ''),
+            optionLabel: (item) =>
+              `${item.full_name} — ${item.position} (${item.availability_label || (item.available ? 'Available' : 'Not Available')})`,
           },
           {
             name: 'status',
@@ -416,8 +419,11 @@ export const moduleDefinitions = {
             name: 'mechanic_id',
             label: 'Assigned Mechanic',
             type: 'select',
-            optionEndpoint: '/employees',
-            optionLabel: (item) => `${item.full_name} (${item.position})`,
+            optionEndpoint: '/employees/mechanics',
+            optionDisabled: (item, currentVal) =>
+              item.available === false && String(item.id) !== String(currentVal ?? ''),
+            optionLabel: (item) =>
+              `${item.full_name} — ${item.position} (${item.availability_label || (item.available ? 'Available' : 'Not Available')})`,
           },
           {
             name: 'status',
