@@ -40,13 +40,21 @@ const routes = [
         path: '/employees',
         name: 'employees',
         component: ModuleView,
-        meta: { title: 'Staff & Account Management', key: 'employees' },
+        meta: {
+          title: 'Staff & Account Management',
+          key: 'employees',
+          roles: ['admin', 'manager'],
+        },
       },
       {
         path: '/customers',
         name: 'customers',
         component: ModuleView,
-        meta: { title: 'Customer & Vehicle Management', key: 'customers' },
+        meta: {
+          title: 'Customer & Vehicle Management',
+          key: 'customers',
+          roles: ['admin', 'manager', 'service_advisor', 'staff'],
+        },
       },
       {
         path: '/repairs',
@@ -64,7 +72,11 @@ const routes = [
         path: '/sales',
         name: 'sales',
         component: ModuleView,
-        meta: { title: 'Sales & Payment Management', key: 'sales' },
+        meta: {
+          title: 'Sales & Payment Management',
+          key: 'sales',
+          roles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        },
       },
       {
         path: '/reports',
@@ -93,6 +105,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.guest && auth.isAuthenticated) {
+    return { name: 'dashboard' }
+  }
+
+  if (to.meta.roles && auth.user?.role && !to.meta.roles.includes(auth.user.role)) {
     return { name: 'dashboard' }
   }
 

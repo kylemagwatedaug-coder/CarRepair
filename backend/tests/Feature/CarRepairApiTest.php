@@ -1058,4 +1058,34 @@ class CarRepairApiTest extends TestCase
             ->assertJsonPath('repair_orders.0.services.0.name', 'Oil Change')
             ->assertJsonPath('repair_orders.0.invoice.status', 'Paid');
     }
+
+    public function test_authenticated_user_can_change_password(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'changepw@example.test',
+            'password' => bcrypt('oldpassword1'),
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        // Wrong current password rejected
+        $this->postJson('/api/change-password', [
+            'current_password' => 'wrongpass',
+            'password' => 'newpassword1',
+            'password_confirmation' => 'newpassword1',
+        ])->assertStatus(422);
+
+        // Valid change updates password and allows new login
+        $this->postJson('/api/change-password', [
+            'current_password' => 'oldpassword1',
+            'password' => 'newpassword1',
+            'password_confirmation' => 'newpassword1',
+        ])->assertOk();
+
+        $this->postJson('/api/login', [
+            'email' => 'changepw@example.test',
+            'password' => 'newpassword1',
+        ])->assertOk()->assertJsonStructure(['token', 'user']);
+    }
 }

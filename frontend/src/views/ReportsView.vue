@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { Download, TrendingUp, Wrench, UserCheck } from 'lucide-vue-next'
+import { Download, Printer, TrendingUp, Wrench, UserCheck } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, formatDate, REPAIR_STATUSES } from '@/config/modules'
@@ -183,6 +183,10 @@ function exportCurrentCsv() {
   URL.revokeObjectURL(url)
 }
 
+function printReport() {
+  window.print()
+}
+
 onMounted(loadReports)
 </script>
 
@@ -194,10 +198,16 @@ onMounted(loadReports)
       <p>Review total sales, repair progress, and low-stock parts.</p>
     </div>
 
-    <button type="button" class="primary" @click="exportCurrentCsv">
-      <Download />
-      Export report CSV
-    </button>
+    <div class="tools">
+      <button type="button" class="outline" @click="printReport">
+        <Printer />
+        Print Report
+      </button>
+      <button type="button" class="primary" @click="exportCurrentCsv">
+        <Download />
+        Export report CSV
+      </button>
+    </div>
   </div>
 
   <div class="tabs">
@@ -571,4 +581,158 @@ onMounted(loadReports)
       </table>
     </div>
   </article>
+
+  <!-- Printable Management Report Sheet (visible on print / Save as PDF) -->
+  <section class="print-report-sheet hidden bg-white text-slate-900 space-y-5">
+    <div class="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+      <div>
+        <div class="text-[11px] font-bold tracking-widest uppercase text-rose-600">
+          CarRepair Auto Service Center
+        </div>
+        <h2 class="text-xl font-extrabold m-0 mt-0.5">Workshop Management &amp; Operations Report</h2>
+        <div class="text-xs text-slate-500 mt-1">
+          Period: {{ fromDate }} to {{ toDate }} · Prepared by {{ auth.user?.name || 'Workshop Staff' }}
+        </div>
+      </div>
+      <div class="text-right text-xs text-slate-600">
+        <div><strong>Generated:</strong> {{ today }}</div>
+        <div><strong>Role:</strong> {{ auth.user?.role || 'staff' }}</div>
+      </div>
+    </div>
+
+    <div v-if="canViewSales" class="space-y-4">
+      <div class="grid grid-cols-4 gap-3 text-xs">
+        <div class="border border-slate-200 rounded-lg p-3">
+          <div class="text-slate-500">Collected Sales</div>
+          <strong class="text-base">{{ formatCurrency(analyticsReport.total_revenue) }}</strong>
+        </div>
+        <div class="border border-slate-200 rounded-lg p-3">
+          <div class="text-slate-500">Recorded Payments</div>
+          <strong class="text-base">{{ formatCurrency(salesReport.payments) }}</strong>
+        </div>
+        <div class="border border-slate-200 rounded-lg p-3">
+          <div class="text-slate-500">Invoices Total</div>
+          <strong class="text-base">{{ formatCurrency(salesReport.invoices) }}</strong>
+        </div>
+        <div class="border border-slate-200 rounded-lg p-3">
+          <div class="text-slate-500">Daily Average</div>
+          <strong class="text-base">{{ formatCurrency(averageDailyRevenue) }}</strong>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4 text-xs">
+        <div>
+          <h4 class="font-bold uppercase tracking-wider text-[11px] text-slate-600 mb-1.5">Top Availed Services</h4>
+          <table class="w-full border border-slate-200">
+            <thead>
+              <tr>
+                <th>SERVICE</th>
+                <th>JOBS</th>
+                <th>REVENUE</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="svc in analyticsReport.top_services || []" :key="`p-svc-${svc.id}`">
+                <td>{{ svc.name }}</td>
+                <td>{{ svc.count }}</td>
+                <td>{{ formatCurrency(svc.revenue) }}</td>
+              </tr>
+              <tr v-if="!(analyticsReport.top_services || []).length">
+                <td colspan="3">No service data in selected range.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div>
+          <h4 class="font-bold uppercase tracking-wider text-[11px] text-slate-600 mb-1.5">Mechanic Productivity</h4>
+          <table class="w-full border border-slate-200">
+            <thead>
+              <tr>
+                <th>MECHANIC</th>
+                <th>DONE / TOTAL</th>
+                <th>LABOR</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="mech in analyticsReport.mechanic_productivity || []" :key="`p-mech-${mech.id}`">
+                <td>{{ mech.name }}</td>
+                <td>{{ mech.completed_jobs }} / {{ mech.total_jobs }}</td>
+                <td>{{ formatCurrency(mech.labor_revenue) }}</td>
+              </tr>
+              <tr v-if="!(analyticsReport.mechanic_productivity || []).length">
+                <td colspan="3">No mechanic assignments yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <h4 class="font-bold uppercase tracking-wider text-[11px] text-slate-600 mb-1.5">
+        Repair Orders Summary ({{ (repairsReport.data || []).length }})
+      </h4>
+      <table class="w-full border border-slate-200 text-xs">
+        <thead>
+          <tr>
+            <th>ORDER</th>
+            <th>CUSTOMER</th>
+            <th>VEHICLE</th>
+            <th>MECHANIC</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="ro in (repairsReport.data || []).slice(0, 25)" :key="`p-ro-${ro.id}`">
+            <td><strong>RO-{{ String(ro.id).padStart(4, '0') }}</strong></td>
+            <td>{{ ro.customer?.full_name || '—' }}</td>
+            <td>{{ ro.vehicle ? `${ro.vehicle.make} ${ro.vehicle.model}` : '—' }}</td>
+            <td>{{ ro.mechanic?.full_name || 'Unassigned' }}</td>
+            <td>{{ ro.status }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div>
+      <h4 class="font-bold uppercase tracking-wider text-[11px] text-slate-600 mb-1.5">
+        Low-Stock Inventory Alert ({{ (inventoryReport.low_stock || []).length }} / {{ inventoryReport.total_parts }} parts)
+      </h4>
+      <table class="w-full border border-slate-200 text-xs">
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>PART</th>
+            <th>IN STOCK</th>
+            <th>REORDER LEVEL</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="part in inventoryReport.low_stock || []" :key="`p-part-${part.id}`">
+            <td>{{ part.sku }}</td>
+            <td>{{ part.name }}</td>
+            <td>{{ part.stock_qty }}</td>
+            <td>{{ part.reorder_level }}</td>
+          </tr>
+          <tr v-if="!(inventoryReport.low_stock || []).length">
+            <td colspan="4">All inventory stock levels are above reorder thresholds.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid grid-cols-2 gap-10 pt-8 text-xs text-slate-600">
+      <div>
+        <div class="h-8 border-b border-slate-400" />
+        <div class="mt-1 font-semibold text-slate-800">Prepared by</div>
+        <div>{{ auth.user?.name || 'Workshop Staff' }}</div>
+      </div>
+      <div>
+        <div class="h-8 border-b border-slate-400" />
+        <div class="mt-1 font-semibold text-slate-800">Approved by / Manager</div>
+        <div>CarRepair Auto Service Center</div>
+      </div>
+    </div>
+  </section>
 </template>

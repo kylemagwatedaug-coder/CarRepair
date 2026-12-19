@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Wrench,
@@ -11,9 +11,11 @@ import {
   Wallet,
   ChartNoAxesCombined,
   ExternalLink,
+  KeyRound,
   LogOut,
+  X,
 } from 'lucide-vue-next'
-import api from '@/services/api'
+import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
@@ -23,14 +25,54 @@ const auth = useAuthStore()
 const apiOnline = ref(true)
 
 const nav = [
-  ['Dashboard', '/dashboard', LayoutDashboard],
-  ['Staff & Accounts', '/employees', Users],
-  ['Customers & Vehicles', '/customers', CarFront],
-  ['Repair & Services', '/repairs', ClipboardList],
-  ['Inventory & Spare Parts', '/inventory', Package],
-  ['Sales & Payments', '/sales', Wallet],
-  ['Reports & Analytics', '/reports', ChartNoAxesCombined],
+  ['Dashboard', '/dashboard', LayoutDashboard, null],
+  ['Staff & Accounts', '/employees', Users, ['admin', 'manager']],
+  ['Customers & Vehicles', '/customers', CarFront, ['admin', 'manager', 'service_advisor', 'staff']],
+  ['Repair & Services', '/repairs', ClipboardList, null],
+  ['Inventory & Spare Parts', '/inventory', Package, null],
+  ['Sales & Payments', '/sales', Wallet, ['admin', 'manager', 'cashier', 'service_advisor']],
+  ['Reports & Analytics', '/reports', ChartNoAxesCombined, null],
 ]
+
+const visibleNav = computed(() =>
+  nav.filter((item) => !item[3] || item[3].includes(auth.user?.role))
+)
+
+const passwordModalOpen = ref(false)
+const passwordSaving = ref(false)
+const passwordError = ref('')
+const passwordSuccess = ref('')
+const passwordForm = reactive({
+  current_password: '',
+  password: '',
+  password_confirmation: '',
+})
+
+function openPasswordModal() {
+  passwordForm.current_password = ''
+  passwordForm.password = ''
+  passwordForm.password_confirmation = ''
+  passwordError.value = ''
+  passwordSuccess.value = ''
+  passwordModalOpen.value = true
+}
+
+async function submitPasswordChange() {
+  passwordSaving.value = true
+  passwordError.value = ''
+  passwordSuccess.value = ''
+  try {
+    const { data } = await api.post('/change-password', passwordForm)
+    passwordSuccess.value = data.message || 'Password updated successfully.'
+    passwordForm.current_password = ''
+    passwordForm.password = ''
+    passwordForm.password_confirmation = ''
+  } catch (err) {
+    passwordError.value = formatApiError(err, 'Unable to change password.')
+  } finally {
+    passwordSaving.value = false
+  }
+}
 
 onMounted(async () => {
   try {
@@ -61,7 +103,7 @@ async function handleLogout() {
       <p class="nav-caption">WORKSPACE</p>
       <nav>
         <RouterLink
-          v-for="item in nav"
+          v-for="item in visibleNav"
           :key="item[1]"
           :to="item[1]"
           class="nav-item"
@@ -79,10 +121,19 @@ async function handleLogout() {
             <b>{{ auth.user?.name || 'Staff User' }}</b>
             <small>{{ auth.user?.role || 'staff' }}</small>
           </div>
-          <button type="button" class="side-logout" title="Sign out" @click="handleLogout">
-            <LogOut class="w-3.5 h-3.5" />
-            <span>Sign out</span>
-          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              class="side-logout"
+              title="Change password"
+              @click="openPasswordModal"
+            >
+              <KeyRound class="w-3.5 h-3.5" />
+            </button>
+            <button type="button" class="side-logout" title="Sign out" @click="handleLogout">
+              <LogOut class="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         <div class="side-foot">
@@ -103,5 +154,63 @@ async function handleLogout() {
         <RouterView />
       </section>
     </main>
+
+    <div v-if="passwordModalOpen" class="modal-backdrop" @click.self="passwordModalOpen = false">
+      <form class="modal-card" @submit.prevent="submitPasswordChange">
+        <div class="modal-head">
+          <h3>Change Account Password</h3>
+          <button type="button" class="icon-btn" @click="passwordModalOpen = false">
+            <X class="w-4 h-4" />
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div v-if="passwordError" class="alert-banner">{{ passwordError }}</div>
+          <div v-if="passwordSuccess" class="success-banner">{{ passwordSuccess }}</div>
+
+          <div class="field">
+            <label for="cur-pass">Current Password</label>
+            <input
+              id="cur-pass"
+              v-model="passwordForm.current_password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="new-pass">New Password (min 8 characters)</label>
+            <input
+              id="new-pass"
+              v-model="passwordForm.password"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="conf-pass">Confirm New Password</label>
+            <input
+              id="conf-pass"
+              v-model="passwordForm.password_confirmation"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="outline" @click="passwordModalOpen = false">Close</button>
+          <button type="submit" class="primary" :disabled="passwordSaving">
+            {{ passwordSaving ? 'Updating...' : 'Update Password' }}
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>

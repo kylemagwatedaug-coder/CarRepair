@@ -983,6 +983,12 @@ td small {
   .main {
     margin: 0 !important;
   }
+  .content {
+    padding: 0 !important;
+  }
+  .print-report-sheet {
+    display: block !important;
+  }
   .print-root {
     position: static;
     background: #fff;
