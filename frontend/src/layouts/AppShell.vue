@@ -95,14 +95,6 @@ async function handleLogout() {
       <section class="content">
         <RouterView />
       </section>
-
-      <footer>
-        <span>CarRepair Workshop Management</span>
-        <span>
-          <RouterLink to="/" class="underline mr-3">Customer Booking Portal</RouterLink>
-          CarRepair Workshop Portal
-        </span>
-      </footer>
     </main>
   </div>
 </template>

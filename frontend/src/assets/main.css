@@ -341,7 +341,7 @@ a {
 }
 
 .content {
-  padding: 27px 32px;
+  padding: 20px 24px;
   flex: 1;
   max-width: 1600px;
   width: 100%;
@@ -571,52 +571,59 @@ a {
 }
 
 .table-scroll {
-  overflow: auto;
+  overflow-x: auto;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 th {
   text-align: left;
-  padding: 11px 13px;
+  padding: 10px 10px;
   background: #fafbfc;
   color: #929aa6;
   font-size: 9px;
   letter-spacing: 0.7px;
   border-block: 1px solid #eff0f3;
+  white-space: nowrap;
 }
 
 td {
-  padding: 12px 13px;
+  padding: 10px 10px;
   border-bottom: 1px solid #f0f1f3;
   font-size: 11px;
   color: #495260;
+  vertical-align: middle;
 }
 
 td b {
   display: block;
   color: #202633;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 td small {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
   color: #8f96a3;
   font-size: 10px;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 
 .badge {
   display: inline-block;
   border-radius: 20px;
-  padding: 4px 9px;
+  padding: 4px 8px;
   font-size: 10px;
   font-weight: 700;
   background: #fff0ed;
   color: #c84b3c;
+  white-space: nowrap;
 }
 
 .badge.good {
@@ -779,8 +786,9 @@ td small {
 
 .row-actions {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
+  flex-wrap: nowrap;
 }
 
 .icon-btn {
@@ -788,12 +796,13 @@ td small {
   background: #fff;
   color: #495260;
   border-radius: 6px;
-  padding: 5px 8px;
+  padding: 5px 7px;
   font-size: 10px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
 }
 
 .icon-btn.danger:hover {
@@ -1114,6 +1123,15 @@ td small {
   margin-top: 16px;
   color: #7c8493;
   font-size: 11px;
+}
+
+@media (max-width: 1280px) {
+  .sidebar {
+    width: 220px;
+  }
+  .main {
+    margin-left: 220px;
+  }
 }
 
 @media (max-width: 1100px) {

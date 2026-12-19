@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  Search,
   Plus,
   Download,
   Pencil,
@@ -41,9 +40,7 @@ const activeTab = computed(() => visibleTabs.value[activeTabIndex.value] || visi
 
 const rows = ref([])
 const pagination = ref({ current_page: 1, last_page: 1, total: 0 })
-const searchQuery = ref('')
 const statusFilter = ref('All')
-const mineOnly = ref(false)
 const loading = ref(false)
 const error = ref('')
 const salesSummary = ref(null)
@@ -306,13 +303,9 @@ async function fetchRecords(page = 1) {
     const params = {
       page,
       per_page: 15,
-      search: searchQuery.value.trim() || undefined,
     }
     if (activeTab.value.statusFilters && statusFilter.value !== 'All') {
       params.status = statusFilter.value
-    }
-    if (activeTab.value.supportsMineFilter && mineOnly.value) {
-      params.mine = 1
     }
     const { data } = await api.get(activeTab.value.endpoint, { params })
     rows.value = data.data || []
@@ -759,26 +752,13 @@ watch(
     activeTabIndex.value = 0
     statusFilter.value = 'All'
     salesSummary.value = null
-    mineOnly.value = auth.user?.role === 'mechanic' && Boolean(activeTab.value?.supportsMineFilter)
-    searchQuery.value = route.query.search ? String(route.query.search) : ''
     fetchRecords(1)
   },
   { immediate: true }
 )
 
-watch(
-  () => route.query.search,
-  (val) => {
-    if (val !== undefined) {
-      searchQuery.value = String(val)
-      fetchRecords(1)
-    }
-  }
-)
-
 watch(activeTabIndex, () => {
   statusFilter.value = 'All'
-  mineOnly.value = auth.user?.role === 'mechanic' && Boolean(activeTab.value?.supportsMineFilter)
   fetchRecords(1)
 })
 
@@ -823,10 +803,16 @@ watch(
       <p>{{ moduleDef.desc }}</p>
     </div>
 
-    <button v-if="canCreate" type="button" class="primary" @click="openCreateModal">
-      <Plus />
-      {{ activeTab.createLabel }}
-    </button>
+    <div class="tools">
+      <button type="button" class="outline" :disabled="!rows.length" @click="exportCsv">
+        <Download />
+        Export CSV
+      </button>
+      <button v-if="canCreate" type="button" class="primary" @click="openCreateModal">
+        <Plus />
+        {{ activeTab.createLabel }}
+      </button>
+    </div>
   </div>
 
   <div v-if="route.meta.key === 'sales' && salesSummary" class="stats mb-4">
@@ -905,32 +891,11 @@ watch(
   </div>
 
   <article class="panel">
-    <div class="toolbar">
-      <div>
-        <h3>{{ activeTab.label }}</h3>
-        <small>{{ pagination.total }} total records</small>
-      </div>
-
-      <div class="tools">
-        <form class="search" @submit.prevent="fetchRecords(1)">
-          <Search />
-          <input v-model="searchQuery" :placeholder="activeTab.searchPlaceholder || 'Search records...'" />
-        </form>
-        <button type="button" class="outline" @click="fetchRecords(1)">
-          Search
-        </button>
-        <button type="button" class="outline" :disabled="!rows.length" @click="exportCsv">
-          <Download />
-          Export CSV
-        </button>
-      </div>
-    </div>
-
     <div
-      v-if="activeTab.statusFilters || activeTab.supportsMineFilter"
+      v-if="activeTab.statusFilters"
       class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 bg-slate-50/70"
     >
-      <div v-if="activeTab.statusFilters" class="flex flex-wrap items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         <button
           v-for="statusOpt in activeTab.statusFilters"
           :key="statusOpt"
@@ -947,19 +912,17 @@ watch(
         </button>
       </div>
 
-      <button
-        v-if="activeTab.supportsMineFilter"
-        type="button"
-        class="rounded-lg border px-3 py-1 text-xs font-semibold transition"
-        :class="
-          mineOnly
-            ? 'border-rose-600 bg-rose-50 text-rose-700'
-            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-        "
-        @click="mineOnly = !mineOnly; fetchRecords(1)"
-      >
-        {{ mineOnly ? 'Showing: My Assigned Jobs' : 'My Assigned Jobs' }}
-      </button>
+      <span class="text-xs font-medium text-slate-500">
+        {{ activeTab.label }} · {{ pagination.total }} records
+      </span>
+    </div>
+
+    <div
+      v-else
+      class="flex items-center justify-between border-b border-slate-100 px-4 py-3"
+    >
+      <h3 class="text-sm font-bold text-slate-900 m-0">{{ activeTab.label }}</h3>
+      <span class="text-xs font-medium text-slate-500">{{ pagination.total }} total records</span>
     </div>
 
     <div class="table-scroll">
@@ -989,20 +952,22 @@ watch(
                   type="button"
                   class="icon-btn"
                   style="border-color: #16a34a; color: #15803d; background: #f0fdf4;"
+                  :title="row.status === 'Confirmed' ? 'Retry confirmation email' : 'Confirm appointment & send email'"
                   @click="openConfirmModal(row)"
                 >
                   <CheckCircle2 class="w-3.5 h-3.5" />
-                  {{ row.status === 'Confirmed' ? 'Retry Email' : 'Confirm & Email' }}
+                  {{ row.status === 'Confirmed' ? 'Resend' : 'Confirm' }}
                 </button>
 
                 <button
                   v-if="canEditLineItems"
                   type="button"
                   class="icon-btn"
+                  title="Services, Parts & Billing"
                   @click="lineItemsOrderId = row.id"
                 >
                   <ClipboardList class="w-3.5 h-3.5" />
-                  Items / Invoice
+                  Items
                 </button>
 
                 <button
@@ -1074,7 +1039,7 @@ watch(
       </table>
     </div>
 
-    <div class="table-foot">
+    <div v-if="pagination.last_page > 1" class="table-foot">
       <span>
         Page {{ pagination.current_page }} of {{ pagination.last_page }} · {{ pagination.total }} records
       </span>

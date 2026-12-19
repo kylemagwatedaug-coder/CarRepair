@@ -254,21 +254,21 @@ export const moduleDefinitions = {
           },
           {
             key: 'services',
-            label: 'Availed Services',
+            label: 'Services',
             render: (row) =>
               Array.isArray(row.services) && row.services.length
                 ? row.services.map((s) => s.name).join(', ')
-                : 'No services selected',
+                : 'No services',
             subRender: (row) =>
               row.mechanic?.full_name
-                ? `Mechanic: ${row.mechanic.full_name}`
+                ? `Mech: ${row.mechanic.full_name}`
                 : row.notes
                   ? `Note: ${row.notes}`
                   : '',
           },
           {
             key: 'appointment_at',
-            label: 'Appointment',
+            label: 'Schedule',
             render: (row) =>
               row.appointment_at ? String(row.appointment_at).replace('T', ' ').slice(0, 16) : 'Walk-in',
             subRender: (row) =>
@@ -276,7 +276,7 @@ export const moduleDefinitions = {
           },
           {
             key: 'labor_total',
-            label: 'Totals',
+            label: 'Total',
             render: (row) =>
               formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
           },
@@ -360,12 +360,17 @@ export const moduleDefinitions = {
           },
           {
             key: 'services',
-            label: 'Availed Services',
+            label: 'Services',
             render: (row) =>
               Array.isArray(row.services) && row.services.length
                 ? row.services.map((s) => s.name).join(', ')
-                : 'No services selected',
-            subRender: (row) => (row.notes ? `Note: ${row.notes}` : ''),
+                : 'No services',
+            subRender: (row) =>
+              row.mechanic?.full_name
+                ? `Mech: ${row.mechanic.full_name}`
+                : row.notes
+                  ? `Note: ${row.notes}`
+                  : '',
           },
           {
             key: 'appointment_at',
