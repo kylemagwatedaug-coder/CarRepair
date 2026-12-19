@@ -281,17 +281,22 @@ onMounted(loadReports)
       <div v-if="!trendPoints.length" class="empty">No revenue data in the selected range.</div>
 
       <div v-else class="relative">
-        <div
-          v-if="hoveredPointIndex !== null && chartCoords[hoveredPointIndex]"
-          class="mb-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-900 px-3 py-1.5 text-xs text-white shadow-sm"
-        >
-          <strong>{{ chartCoords[hoveredPointIndex].label }}</strong>
-          <span>·</span>
-          <span>{{ formatCurrency(chartCoords[hoveredPointIndex].revenue) }}</span>
-          <span class="text-slate-300">
-            ({{ chartCoords[hoveredPointIndex].payments_count }} payment{{
-              chartCoords[hoveredPointIndex].payments_count === 1 ? '' : 's'
-            }})
+        <div class="mb-2 h-9 flex items-center">
+          <div
+            v-if="hoveredPointIndex !== null && chartCoords[hoveredPointIndex]"
+            class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-900 px-3 py-1.5 text-xs text-white shadow-sm"
+          >
+            <strong>{{ chartCoords[hoveredPointIndex].label }}</strong>
+            <span>·</span>
+            <span>{{ formatCurrency(chartCoords[hoveredPointIndex].revenue) }}</span>
+            <span class="text-slate-300">
+              ({{ chartCoords[hoveredPointIndex].payments_count }} payment{{
+                chartCoords[hoveredPointIndex].payments_count === 1 ? '' : 's'
+              }})
+            </span>
+          </div>
+          <span v-else class="text-[11px] text-slate-400">
+            Hover any point on the chart to inspect daily revenue.
           </span>
         </div>
 
@@ -333,7 +338,14 @@ onMounted(loadReports)
               :fill="hoveredPointIndex === pt.idx ? '#0f172a' : '#dc3f2a'"
               stroke="#ffffff"
               stroke-width="1.5"
-              class="cursor-pointer transition-all"
+              class="pointer-events-none transition-all"
+            />
+            <circle
+              :cx="pt.x"
+              :cy="pt.y"
+              r="12"
+              fill="transparent"
+              class="cursor-pointer"
               @mouseenter="hoveredPointIndex = pt.idx"
               @mouseleave="hoveredPointIndex = null"
             />
