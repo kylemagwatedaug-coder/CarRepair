@@ -77,7 +77,6 @@ export const moduleDefinitions = {
               { value: 'General Maintenance Mechanic', label: 'General Maintenance Mechanic' },
               { value: 'Service Advisor', label: 'Service Advisor' },
               { value: 'Cashier', label: 'Cashier' },
-              { value: 'Administrator', label: 'Administrator' },
             ],
           },
           { name: 'hire_date', label: 'Hire Date', type: 'date' },

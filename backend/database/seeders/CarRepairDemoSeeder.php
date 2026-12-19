@@ -29,17 +29,10 @@ class CarRepairDemoSeeder extends Seeder
             ]
         );
 
-        Employee::firstOrCreate(
-            ['email' => 'admin@carrepair.local'],
-            [
-                'user_id' => $adminUser->id,
-                'full_name' => 'Admin User',
-                'phone' => '09170000001',
-                'position' => 'Administrator',
-                'hire_date' => '2025-01-10',
-                'status' => 'Active',
-            ]
-        );
+        // Keep Admin strictly in User Accounts rather than the workshop Employees roster
+        Employee::where('email', 'admin@carrepair.local')
+            ->whereDoesntHave('repairOrders')
+            ->delete();
 
         $mechanicsData = [
             [

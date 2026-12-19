@@ -14,7 +14,14 @@ class EmployeeController extends ApiController
     {
         Gate::authorize('viewAny', Employee::class);
 
-        return $this->list(Employee::with('user'), $request);
+        $query = Employee::with('user')
+            ->where('position', '!=', 'Administrator')
+            ->where(function ($q) {
+                $q->whereNull('user_id')
+                    ->orWhereHas('user', fn ($u) => $u->where('role', '!=', 'admin'));
+            });
+
+        return $this->list($query, $request);
     }
 
     public function mechanics(Request $request): JsonResponse

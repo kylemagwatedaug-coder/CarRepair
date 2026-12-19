@@ -388,6 +388,11 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/reports/sales')->assertOk()->assertJsonStructure(['payments', 'invoices', 'records']);
         $this->getJson('/api/reports/repairs')->assertOk();
         $this->getJson('/api/reports/inventory')->assertOk()->assertJsonStructure(['low_stock', 'total_parts']);
+
+        // Employees endpoint contains workshop staff only (Admin User stays in User Accounts)
+        $employees = collect($this->getJson('/api/employees')->assertOk()->json('data'));
+        $this->assertNull($employees->firstWhere('email', 'admin@carrepair.local'));
+        $this->assertCount(10, $employees);
     }
 
     public function test_public_booking_without_phone_and_admin_email_confirmation(): void
