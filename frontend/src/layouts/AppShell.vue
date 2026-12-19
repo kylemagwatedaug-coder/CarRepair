@@ -2,7 +2,6 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Wrench,
   LayoutDashboard,
   Users,
   CarFront,
@@ -14,6 +13,7 @@ import {
   LogOut,
   X,
 } from 'lucide-vue-next'
+import BrandLogo from '@/components/BrandLogo.vue'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -92,7 +92,7 @@ async function handleLogout() {
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <span class="mark"><Wrench /></span>
+        <BrandLogo :size="36" />
         <span>
           <b>CARREPAIR</b>
           <small>WORKSHOP MANAGEMENT</small>

@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Wrench, ArrowRight, Eye, EyeOff } from 'lucide-vue-next'
+import { ArrowRight, Eye, EyeOff } from 'lucide-vue-next'
+import BrandLogo from '@/components/BrandLogo.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -23,7 +24,7 @@ async function handleLogin() {
   <main class="login">
     <section class="login-art">
       <div class="brand">
-        <span class="mark"><Wrench /></span>
+        <BrandLogo :size="36" />
         <b>CARREPAIR</b>
       </div>
       <div>

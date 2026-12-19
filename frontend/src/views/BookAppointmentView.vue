@@ -22,6 +22,7 @@ import {
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { formatCurrency } from '@/config/modules'
+import BrandLogo from '@/components/BrandLogo.vue'
 import { vehicleMakes, vehicleModelsByMake } from '@/config/vehicleCatalog'
 import { getEmailSuggestion } from '@/utils/emailSuggestion'
 
@@ -461,7 +462,7 @@ onMounted(async () => {
     <header class="portal-nav">
       <div class="portal-container portal-nav-inner">
         <a href="#top" class="portal-brand">
-          <span class="portal-logo-badge"><Wrench class="w-5 h-5" /></span>
+          <BrandLogo :size="38" />
           <span>
             <b>CarRepair</b>
             <small>AUTO SERVICE CENTER</small>
@@ -528,7 +529,7 @@ onMounted(async () => {
       <div class="portal-container portal-footer-top">
         <div class="portal-footer-brand">
           <div class="portal-brand">
-            <span class="portal-logo-badge"><Wrench class="w-5 h-5" /></span>
+            <BrandLogo :size="38" />
             <span>
               <b>CarRepair</b>
               <small>AUTO SERVICE CENTER</small>

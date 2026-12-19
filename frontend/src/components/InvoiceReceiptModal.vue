@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Printer, Send, Wrench, X } from 'lucide-vue-next'
+import { Printer, Send, X } from 'lucide-vue-next'
+import BrandLogo from '@/components/BrandLogo.vue'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, formatDate, formatInvoiceStatus } from '@/config/modules'
@@ -149,9 +150,7 @@ watch(
         <div v-else-if="invoice" class="receipt-sheet">
           <div class="receipt-header">
             <div class="flex items-start gap-3">
-              <div class="w-9 h-9 rounded-lg bg-slate-900 text-rose-500 grid place-items-center shrink-0">
-                <Wrench class="w-4 h-4" />
-              </div>
+              <BrandLogo :size="38" />
               <div>
                 <h2 class="m-0 text-base font-extrabold tracking-tight text-slate-900">
                   CARREPAIR AUTO SERVICE CENTER
