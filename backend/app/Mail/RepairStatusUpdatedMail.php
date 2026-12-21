@@ -29,7 +29,7 @@ class RepairStatusUpdatedMail extends Mailable implements ShouldQueue
             : 'Service Completed';
 
         return new Envelope(
-            subject: "CarRepair Update: {$statusLabel} ({$this->reference})",
+            subject: "Pitstop Auto Hub Update: {$statusLabel} ({$this->reference})",
         );
     }
 

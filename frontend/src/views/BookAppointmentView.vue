@@ -19,10 +19,14 @@ import {
   Search,
   Images,
   Check,
+  CreditCard,
+  QrCode,
+  ShieldCheck,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { formatCurrency } from '@/config/modules'
 import { vehicleMakes, vehicleModelsByMake } from '@/config/vehicleCatalog'
+import PitstopLogo from '@/components/PitstopLogo.vue'
 
 const today = new Date().toISOString().slice(0, 10)
 
@@ -81,6 +85,14 @@ const form = reactive({
   time_slot: '',
   mechanic_id: '',
   notes: '',
+  payment_option: 'downpayment',
+  payment_channel: 'card',
+  cardholder_name: '',
+  card_number: '',
+  card_expiry: '',
+  card_cvv: '',
+  qr_wallet: 'GCash',
+  qr_reference_no: '',
 })
 
 const availableModels = computed(() => vehicleModelsByMake[form.vehicle_make] || [])
@@ -98,6 +110,106 @@ const selectedMechanic = computed(() =>
 const totalEstimate = computed(() =>
   selectedServices.value.reduce((sum, s) => sum + Number(s.base_price || 0), 0)
 )
+
+const downpaymentAmount = computed(() => Number((totalEstimate.value * 0.5).toFixed(2)))
+
+const payableNow = computed(() =>
+  form.payment_option === 'full' ? Number(totalEstimate.value.toFixed(2)) : downpaymentAmount.value
+)
+
+const remainingBalanceAfterPay = computed(() =>
+  Math.max(0, Number((totalEstimate.value - payableNow.value).toFixed(2)))
+)
+
+const detectedCardBrand = computed(() => {
+  const digits = (form.card_number || '').replace(/\D+/g, '')
+  if (!digits) return ''
+  if (digits.startsWith('4')) return 'VISA'
+  if (/^(5[1-5]|2[2-7])/.test(digits)) return 'Mastercard'
+  if (/^3[47]/.test(digits)) return 'AMEX'
+  return 'Card'
+})
+
+function onCardNumberInput(event) {
+  const digits = event.target.value.replace(/\D+/g, '').slice(0, 19)
+  form.card_number = digits.replace(/(\d{4})(?=\d)/g, '$1 ')
+}
+
+function onCardExpiryInput(event) {
+  const digits = event.target.value.replace(/\D+/g, '').slice(0, 4)
+  if (digits.length >= 3) {
+    form.card_expiry = `${digits.slice(0, 2)}/${digits.slice(2)}`
+  } else {
+    form.card_expiry = digits
+  }
+}
+
+function onCardCvvInput(event) {
+  form.card_cvv = event.target.value.replace(/\D+/g, '').slice(0, 4)
+}
+
+const qrModules = computed(() => {
+  const size = 21
+  const seedText = `PITSTOP|${form.qr_wallet}|${payableNow.value.toFixed(2)}|${form.plate_no || 'BOOKING'}`
+  let hash = 2166136261
+  for (let i = 0; i < seedText.length; i += 1) {
+    hash ^= seedText.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+
+  const isFinder = (r, c, top, left) => {
+    const dr = r - top
+    const dc = c - left
+    if (dr < 0 || dr > 6 || dc < 0 || dc > 6) return null
+    if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return true
+    if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return true
+    return false
+  }
+
+  const cells = []
+  let state = hash >>> 0
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const f1 = isFinder(r, c, 0, 0)
+      const f2 = isFinder(r, c, 0, size - 7)
+      const f3 = isFinder(r, c, size - 7, 0)
+      const inSeparator =
+        (r === 7 && (c <= 7 || c >= size - 8)) ||
+        (c === 7 && (r <= 7 || r >= size - 8)) ||
+        (r === size - 8 && c <= 7) ||
+        (c === size - 8 && r <= 7)
+
+      let dark = false
+      if (f1 !== null) dark = f1
+      else if (f2 !== null) dark = f2
+      else if (f3 !== null) dark = f3
+      else if (inSeparator) dark = false
+      else if (r === 6 || c === 6) dark = (r + c) % 2 === 0
+      else {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+        dark = (state & 3) !== 0 && ((state >>> 4) & 1) === 1
+      }
+
+      if (dark) {
+        cells.push({ key: `${r}-${c}`, x: c, y: r })
+      }
+    }
+  }
+  return cells
+})
+
+function proceedToPaymentStep() {
+  submitError.value = ''
+  fieldErrors.value = {}
+  if (!form.service_ids.length) {
+    submitError.value = 'Please select at least one service.'
+    return
+  }
+  if (!form.cardholder_name.trim() && form.full_name.trim()) {
+    form.cardholder_name = form.full_name.trim()
+  }
+  modalStep.value = 3
+}
 
 function serviceSlug(name = '') {
   return name
@@ -272,19 +384,62 @@ async function submitAppointment() {
   fieldErrors.value = {}
   submitting.value = true
   try {
-    const { data } = await api.post('/public/appointments', {
-      ...form,
+    const payload = {
+      service_ids: form.service_ids,
+      full_name: form.full_name,
+      email: form.email,
+      vehicle_make: form.vehicle_make,
+      vehicle_model: form.vehicle_model,
+      plate_no: form.plate_no,
+      preferred_date: form.preferred_date,
+      time_slot: form.time_slot,
       mechanic_id: form.mechanic_id ? Number(form.mechanic_id) : null,
       notes: form.notes.trim() || null,
-    })
+      payment_option: form.payment_option,
+      payment_channel: form.payment_channel,
+    }
+
+    if (form.payment_channel === 'card') {
+      payload.cardholder_name = form.cardholder_name.trim()
+      payload.card_number = form.card_number.trim()
+      payload.card_expiry = form.card_expiry.trim()
+      payload.card_cvv = form.card_cvv.trim()
+    } else {
+      payload.qr_wallet = form.qr_wallet
+      payload.qr_reference_no = form.qr_reference_no.trim()
+    }
+
+    const { data } = await api.post('/public/appointments', payload)
     confirmation.value = data.data
-    modalStep.value = 3
+    form.card_number = ''
+    form.card_expiry = ''
+    form.card_cvv = ''
+    form.qr_reference_no = ''
+    modalStep.value = 4
     lookupPlate.value = data.data.vehicle?.plate_no || form.plate_no
     lookupEmail.value = form.email.trim()
     await loadSlots()
   } catch (err) {
     submitError.value = formatApiError(err, 'Unable to confirm appointment. Please check your entries.')
-    fieldErrors.value = err?.response?.data?.errors || {}
+    const errs = err?.response?.data?.errors || {}
+    fieldErrors.value = errs
+    const step2Keys = [
+      'service_ids',
+      'service_id',
+      'full_name',
+      'email',
+      'phone',
+      'vehicle_make',
+      'vehicle_model',
+      'plate_no',
+      'preferred_date',
+      'time_slot',
+      'mechanic_id',
+      'notes',
+    ]
+    if (step2Keys.some((k) => Boolean(errs[k]))) {
+      modalStep.value = 2
+    }
   } finally {
     submitting.value = false
   }
@@ -295,6 +450,12 @@ function resetBooking() {
   submitError.value = ''
   fieldErrors.value = {}
   form.notes = ''
+  form.payment_option = 'downpayment'
+  form.payment_channel = 'card'
+  form.card_number = ''
+  form.card_expiry = ''
+  form.card_cvv = ''
+  form.qr_reference_no = ''
   modalStep.value = 1
   loadSlots()
 }
@@ -457,13 +618,14 @@ onMounted(async () => {
     <!-- Top Navigation -->
     <header class="portal-nav">
       <div class="portal-container portal-nav-inner">
-        <a href="#top" class="portal-brand">
-          <span class="portal-logo-badge"><Wrench class="w-5 h-5" /></span>
-          <span>
-            <b>CarRepair</b>
-            <small>AUTO SERVICE CENTER</small>
-          </span>
-        </a>
+        <RouterLink
+          to="/login"
+          class="portal-brand portal-brand-link"
+          aria-label="Pitstop Auto Hub — Staff and Admin Login"
+          title="Staff & Admin Login"
+        >
+          <PitstopLogo theme="dark" size="md" />
+        </RouterLink>
 
         <div class="portal-nav-actions">
           <button type="button" class="portal-gold-btn" @click="myAppointmentsOpen = true">
@@ -478,7 +640,7 @@ onMounted(async () => {
     <section class="portal-hero">
       <img
         src="/images/hero-car.jpg"
-        alt="CarRepair Auto Service Bay"
+        alt="Pitstop Auto Hub Service Bay"
         class="portal-hero-bg"
         @error="$event.target.style.display = 'none'"
       />
@@ -524,13 +686,14 @@ onMounted(async () => {
     <footer id="contact" class="portal-footer">
       <div class="portal-container portal-footer-top">
         <div class="portal-footer-brand">
-          <div class="portal-brand">
-            <span class="portal-logo-badge"><Wrench class="w-5 h-5" /></span>
-            <span>
-              <b>CarRepair</b>
-              <small>AUTO SERVICE CENTER</small>
-            </span>
-          </div>
+          <RouterLink
+            to="/login"
+            class="portal-brand portal-brand-link"
+            aria-label="Pitstop Auto Hub — Staff and Admin Login"
+            title="Staff & Admin Login"
+          >
+            <PitstopLogo theme="dark" size="md" />
+          </RouterLink>
           <p>
             Precision automotive maintenance, transparent estimates, and real-time service tracking from drop-off to pickup.
           </p>
@@ -555,7 +718,7 @@ onMounted(async () => {
       </div>
 
       <div class="portal-container portal-footer-bottom">
-        <span>© {{ new Date().getFullYear() }} CarRepair Auto Service Center. All rights reserved.</span>
+        <span>© {{ new Date().getFullYear() }} Pitstop Auto Hub. All rights reserved.</span>
         <span>Precision Service · Trusted Work</span>
       </div>
     </footer>
@@ -679,19 +842,21 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- Book Now Modal (Step 1: Choose Service -> Step 2: Customer Fill-Up -> Step 3: Confirmed) -->
+    <!-- Book Now Modal (Step 1: Choose Service -> Step 2: Customer Fill-Up -> Step 3: Online Downpayment -> Step 4: Confirmed) -->
     <div v-if="bookModalOpen" class="modal-backdrop" @click.self="bookModalOpen = false">
       <div class="modal-card modal-book">
         <div class="modal-head portal-modal-head">
           <div>
-            <small class="portal-modal-kicker">CARREPAIR AUTO SERVICE CENTER</small>
+            <small class="portal-modal-kicker">PITSTOP AUTO HUB</small>
             <h3>
               {{
                 modalStep === 1
                   ? 'Select a Service'
                   : modalStep === 2
                     ? 'Customer & Schedule Details'
-                    : 'Appointment Confirmed'
+                    : modalStep === 3
+                      ? 'Online Downpayment Checkout'
+                      : 'Appointment & Payment Confirmed'
               }}
             </h3>
           </div>
@@ -701,7 +866,7 @@ onMounted(async () => {
         </div>
 
         <div class="modal-body">
-          <!-- 3-Step Indicator -->
+          <!-- 4-Step Indicator -->
           <div class="portal-steps">
             <div class="portal-step" :class="{ active: modalStep >= 1 }">
               <span>1</span>
@@ -710,12 +875,17 @@ onMounted(async () => {
             <div class="portal-step-line" :class="{ active: modalStep >= 2 }" />
             <div class="portal-step" :class="{ active: modalStep >= 2 }">
               <span>2</span>
-              <small>Fill Up & Schedule</small>
+              <small>Details &amp; Schedule</small>
             </div>
             <div class="portal-step-line" :class="{ active: modalStep >= 3 }" />
             <div class="portal-step" :class="{ active: modalStep >= 3 }">
               <span>3</span>
-              <small>Confirm</small>
+              <small>Downpayment</small>
+            </div>
+            <div class="portal-step-line" :class="{ active: modalStep >= 4 }" />
+            <div class="portal-step" :class="{ active: modalStep >= 4 }">
+              <span>4</span>
+              <small>Confirmed</small>
             </div>
           </div>
 
@@ -756,7 +926,7 @@ onMounted(async () => {
           </div>
 
           <!-- STEP 2: Customer, Vehicle & Schedule Fill-up Form -->
-          <form v-else-if="modalStep === 2" class="portal-form" @submit.prevent="submitAppointment">
+          <form v-else-if="modalStep === 2" class="portal-form" @submit.prevent="proceedToPaymentStep">
             <div v-if="submitError" class="alert-banner">{{ submitError }}</div>
 
             <!-- Interactive Services Selector right inside Step 2 -->
@@ -952,21 +1122,326 @@ onMounted(async () => {
               </div>
             </div>
 
-            <button type="submit" class="portal-gold-btn portal-submit-btn" :disabled="submitting">
-              <Calendar class="w-4 h-4" />
-              {{ submitting ? 'Submitting Booking...' : 'Submit Appointment' }}
+            <div class="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="text-slate-700">
+                <strong class="text-slate-900">Required 50% Downpayment:</strong>
+                <span class="ml-1 font-extrabold text-rose-700">{{ formatCurrency(downpaymentAmount) }}</span>
+                <span class="text-slate-500 ml-1">(of {{ formatCurrency(totalEstimate) }} estimated total)</span>
+              </div>
+              <span class="text-[11px] font-semibold text-slate-600">
+                Pay via Debit/Credit Card or QR Code in next step
+              </span>
+            </div>
+
+            <button type="submit" class="portal-gold-btn portal-submit-btn">
+              <CreditCard class="w-4 h-4" />
+              Continue to Downpayment ({{ formatCurrency(downpaymentAmount) }})
               <ArrowRight class="w-4 h-4" />
             </button>
           </form>
 
-          <!-- STEP 3: Confirmation State -->
+          <!-- STEP 3: Online Downpayment (Debit/Credit Card on Left + QR Code on Side) -->
+          <form v-else-if="modalStep === 3" class="portal-form" @submit.prevent="submitAppointment">
+            <div v-if="submitError" class="alert-banner">{{ submitError }}</div>
+
+            <!-- Booking & Payment Option Bar -->
+            <div class="portal-subcard">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <div class="text-xs text-slate-700">
+                  <strong class="text-slate-900">{{ selectedServices.map((s) => s.name).join(', ') }}</strong>
+                  <span class="text-slate-500">
+                    · {{ form.vehicle_make }} {{ form.vehicle_model }} ({{ form.plate_no.toUpperCase() }})
+                    · {{ form.preferred_date }} {{ form.time_slot }}
+                  </span>
+                </div>
+                <span class="text-xs font-bold text-slate-800">
+                  Est. Total: {{ formatCurrency(totalEstimate) }}
+                </span>
+              </div>
+
+              <div class="portal-pay-options">
+                <button
+                  type="button"
+                  class="portal-pay-opt"
+                  :class="{ active: form.payment_option === 'downpayment' }"
+                  @click="form.payment_option = 'downpayment'"
+                >
+                  <div>
+                    <span class="portal-pay-radio">
+                      <Check v-if="form.payment_option === 'downpayment'" class="w-3 h-3" />
+                    </span>
+                    <div>
+                      <b>50% Downpayment (Required Minimum)</b>
+                      <small>Balance of {{ formatCurrency(totalEstimate - downpaymentAmount) }} payable at workshop</small>
+                    </div>
+                  </div>
+                  <strong>{{ formatCurrency(downpaymentAmount) }}</strong>
+                </button>
+
+                <button
+                  type="button"
+                  class="portal-pay-opt"
+                  :class="{ active: form.payment_option === 'full' }"
+                  @click="form.payment_option = 'full'"
+                >
+                  <div>
+                    <span class="portal-pay-radio">
+                      <Check v-if="form.payment_option === 'full'" class="w-3 h-3" />
+                    </span>
+                    <div>
+                      <b>100% Full Payment</b>
+                      <small>Settle full estimated service labor upfront</small>
+                    </div>
+                  </div>
+                  <strong>{{ formatCurrency(totalEstimate) }}</strong>
+                </button>
+              </div>
+            </div>
+
+            <!-- Side-by-Side Checkout: Card Form (Left) + QR Code Panel (Right Side) -->
+            <div class="portal-payment-grid">
+              <!-- LEFT: Debit / Credit Card Form -->
+              <div
+                class="portal-pay-panel"
+                :class="{ selected: form.payment_channel === 'card' }"
+                @click="form.payment_channel = 'card'"
+              >
+                <div class="portal-pay-panel-head">
+                  <div class="flex items-center gap-2">
+                    <span class="portal-pay-radio">
+                      <Check v-if="form.payment_channel === 'card'" class="w-3 h-3" />
+                    </span>
+                    <CreditCard class="w-4 h-4 text-rose-600" />
+                    <b>Debit / Credit Card</b>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <span
+                      class="portal-card-brand"
+                      :class="{ highlight: detectedCardBrand === 'VISA' }"
+                    >
+                      VISA
+                    </span>
+                    <span
+                      class="portal-card-brand"
+                      :class="{ highlight: detectedCardBrand === 'Mastercard' }"
+                    >
+                      MC
+                    </span>
+                    <span
+                      v-if="detectedCardBrand === 'AMEX'"
+                      class="portal-card-brand highlight"
+                    >
+                      AMEX
+                    </span>
+                  </div>
+                </div>
+
+                <p class="text-[11px] text-slate-500 m-0">
+                  Enter your debit or credit card details to deduct
+                  <strong class="text-slate-800">{{ formatCurrency(payableNow) }}</strong> for your booking.
+                </p>
+
+                <div class="field">
+                  <label for="card-holder">
+                    Cardholder Name <em v-if="form.payment_channel === 'card'">*</em>
+                  </label>
+                  <input
+                    id="card-holder"
+                    v-model="form.cardholder_name"
+                    type="text"
+                    placeholder="JUAN DELA CRUZ"
+                    autocomplete="cc-name"
+                    :required="form.payment_channel === 'card'"
+                    @focus="form.payment_channel = 'card'"
+                  />
+                  <span v-if="fieldErrors.cardholder_name" class="field-error">
+                    {{ fieldErrors.cardholder_name[0] }}
+                  </span>
+                </div>
+
+                <div class="field">
+                  <label for="card-number">
+                    Card Number <em v-if="form.payment_channel === 'card'">*</em>
+                  </label>
+                  <input
+                    id="card-number"
+                    :value="form.card_number"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="23"
+                    placeholder="4111 2222 3333 4444"
+                    autocomplete="cc-number"
+                    :required="form.payment_channel === 'card'"
+                    @focus="form.payment_channel = 'card'"
+                    @input="onCardNumberInput"
+                  />
+                  <span v-if="fieldErrors.card_number" class="field-error">
+                    {{ fieldErrors.card_number[0] }}
+                  </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div class="field">
+                    <label for="card-expiry">
+                      Expiry (MM/YY) <em v-if="form.payment_channel === 'card'">*</em>
+                    </label>
+                    <input
+                      id="card-expiry"
+                      :value="form.card_expiry"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="5"
+                      placeholder="08/29"
+                      autocomplete="cc-exp"
+                      :required="form.payment_channel === 'card'"
+                      @focus="form.payment_channel = 'card'"
+                      @input="onCardExpiryInput"
+                    />
+                    <span v-if="fieldErrors.card_expiry" class="field-error">
+                      {{ fieldErrors.card_expiry[0] }}
+                    </span>
+                  </div>
+
+                  <div class="field">
+                    <label for="card-cvv">
+                      CVV / CVC <em v-if="form.payment_channel === 'card'">*</em>
+                    </label>
+                    <input
+                      id="card-cvv"
+                      :value="form.card_cvv"
+                      type="password"
+                      inputmode="numeric"
+                      maxlength="4"
+                      placeholder="•••"
+                      autocomplete="cc-csc"
+                      :required="form.payment_channel === 'card'"
+                      @focus="form.payment_channel = 'card'"
+                      @input="onCardCvvInput"
+                    />
+                    <span v-if="fieldErrors.card_cvv" class="field-error">
+                      {{ fieldErrors.card_cvv[0] }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="portal-pay-security">
+                  <ShieldCheck class="w-4 h-4 shrink-0 text-emerald-600" />
+                  <span>
+                    Protected demo checkout — raw card numbers and CVV are never stored in the database (only masked last 4 digits).
+                  </span>
+                </div>
+              </div>
+
+              <!-- RIGHT SIDE: Scan QR Code Payment -->
+              <div
+                class="portal-pay-panel portal-qr-panel"
+                :class="{ selected: form.payment_channel === 'qr' }"
+                @click="form.payment_channel = 'qr'"
+              >
+                <div class="portal-pay-panel-head">
+                  <div class="flex items-center gap-2">
+                    <span class="portal-pay-radio">
+                      <Check v-if="form.payment_channel === 'qr'" class="w-3 h-3" />
+                    </span>
+                    <QrCode class="w-4 h-4 text-rose-600" />
+                    <b>Or Pay via QR Code</b>
+                  </div>
+                  <span class="portal-qr-tag">QR Ph</span>
+                </div>
+
+                <div class="portal-wallet-tabs" @click.stop>
+                  <button
+                    v-for="wallet in ['GCash', 'Maya', 'Bank Transfer']"
+                    :key="wallet"
+                    type="button"
+                    class="portal-wallet-btn"
+                    :class="{ active: form.qr_wallet === wallet }"
+                    @click="form.payment_channel = 'qr'; form.qr_wallet = wallet"
+                  >
+                    {{ wallet === 'Bank Transfer' ? 'InstaPay / Bank' : wallet }}
+                  </button>
+                </div>
+
+                <div class="portal-qr-box">
+                  <svg
+                    viewBox="-1.5 -1.5 24 24"
+                    class="portal-qr-svg"
+                    role="img"
+                    :aria-label="`Pitstop Auto Hub ${form.qr_wallet} QR Code for ${formatCurrency(payableNow)}`"
+                  >
+                    <rect x="-1.5" y="-1.5" width="24" height="24" rx="1.4" fill="#ffffff" />
+                    <rect
+                      v-for="cell in qrModules"
+                      :key="cell.key"
+                      :x="cell.x"
+                      :y="cell.y"
+                      width="0.96"
+                      height="0.96"
+                      fill="#0f172a"
+                    />
+                  </svg>
+                  <div class="text-center">
+                    <div class="text-xs font-extrabold text-slate-900">
+                      PITSTOP AUTO HUB
+                    </div>
+                    <div class="text-[11px] text-slate-500">
+                      {{ form.qr_wallet }} · Acct: 0917-000-0001
+                    </div>
+                    <div class="mt-1 inline-block rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-xs font-extrabold text-rose-700">
+                      Scan &amp; Pay {{ formatCurrency(payableNow) }}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="qr-ref">
+                    {{ form.qr_wallet }} Reference No. <em v-if="form.payment_channel === 'qr'">*</em>
+                  </label>
+                  <input
+                    id="qr-ref"
+                    v-model="form.qr_reference_no"
+                    type="text"
+                    maxlength="60"
+                    placeholder="Enter payment reference no. (e.g. 901827364)"
+                    :required="form.payment_channel === 'qr'"
+                    @focus="form.payment_channel = 'qr'"
+                  />
+                  <span v-if="fieldErrors.qr_reference_no" class="field-error">
+                    {{ fieldErrors.qr_reference_no[0] }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button type="button" class="outline" :disabled="submitting" @click="modalStep = 2">
+                <ArrowLeft class="w-4 h-4" />
+                Back to Details
+              </button>
+
+              <button type="submit" class="portal-gold-btn portal-btn-lg" :disabled="submitting">
+                <CreditCard v-if="form.payment_channel === 'card'" class="w-4 h-4" />
+                <QrCode v-else class="w-4 h-4" />
+                {{
+                  submitting
+                    ? 'Processing Payment & Booking...'
+                    : form.payment_channel === 'card'
+                      ? `Deduct ${formatCurrency(payableNow)} & Confirm Booking`
+                      : `Submit QR Payment (${formatCurrency(payableNow)}) & Book`
+                }}
+                <ArrowRight class="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+
+          <!-- STEP 4: Confirmation State -->
           <div v-else-if="confirmation" class="portal-confirmed">
             <div class="portal-confirmed-icon">
               <CheckCircle2 class="w-10 h-10" />
             </div>
-            <h3>Booking Received!</h3>
+            <h3>Booking &amp; Payment Received!</h3>
             <p>
-              Your booking reference is <strong>{{ confirmation.reference }}</strong>. We sent a summary to your email and will notify you once confirmed.
+              Your booking reference is <strong>{{ confirmation.reference }}</strong>. Your online payment has been recorded and a summary was sent to your email.
             </p>
 
             <div class="portal-confirmed-grid">
@@ -980,6 +1455,26 @@ onMounted(async () => {
                   {{ confirmation.vehicle?.make }} {{ confirmation.vehicle?.model }} ({{
                     confirmation.vehicle?.plate_no
                   }})
+                </b>
+              </div>
+              <div v-if="confirmation.payment">
+                <small>INVOICE REF</small>
+                <b>{{ confirmation.payment.invoice_reference || '—' }}</b>
+              </div>
+              <div v-if="confirmation.payment">
+                <small>DOWNPAYMENT PAID</small>
+                <b class="text-emerald-700">
+                  {{ formatCurrency(confirmation.payment.amount_paid) }}
+                  ({{ confirmation.payment.channel_label }})
+                </b>
+              </div>
+              <div v-if="confirmation.payment">
+                <small>REMAINING BALANCE</small>
+                <b>
+                  {{ formatCurrency(confirmation.payment.balance_due) }}
+                  <span class="text-xs font-normal text-slate-500">
+                    ({{ confirmation.payment.reference_no }})
+                  </span>
                 </b>
               </div>
             </div>
@@ -1006,7 +1501,7 @@ onMounted(async () => {
       <div class="modal-card modal-wide">
         <div class="modal-head portal-modal-head">
           <div>
-            <small class="portal-modal-kicker">CARREPAIR AUTO SERVICE CENTER</small>
+            <small class="portal-modal-kicker">PITSTOP AUTO HUB</small>
             <h3>My Appointments</h3>
           </div>
           <button type="button" class="icon-btn" @click="myAppointmentsOpen = false">
@@ -1089,6 +1584,7 @@ onMounted(async () => {
                   <th>VEHICLE</th>
                   <th>MECHANIC</th>
                   <th>SCHEDULE</th>
+                  <th>PAYMENT</th>
                   <th>STATUS</th>
                   <th>ACTIONS</th>
                 </tr>
@@ -1100,6 +1596,16 @@ onMounted(async () => {
                   <td>{{ item.vehicle }}</td>
                   <td>{{ item.mechanic || 'Unassigned' }}</td>
                   <td>{{ formatSlotTime(item.appointment_at) }}</td>
+                  <td>
+                    <b class="text-emerald-700">Paid {{ formatCurrency(item.amount_paid || 0) }}</b>
+                    <small>
+                      {{
+                        Number(item.balance_due || 0) > 0
+                          ? `Bal: ${formatCurrency(item.balance_due)}`
+                          : 'Fully Paid'
+                      }}
+                    </small>
+                  </td>
                   <td><span class="badge" :class="item.status === 'Confirmed' || item.status === 'Completed' ? 'good' : item.status === 'Ready for Pickup' || item.status === 'Quality Check' ? 'blue' : item.status === 'Cancelled' ? 'muted' : 'warn'">{{ item.status }}</span></td>
                   <td>
                     <div v-if="item.status === 'Pending'" class="row-actions">
@@ -1174,6 +1680,25 @@ onMounted(async () => {
   align-items: center;
   gap: 11px;
   color: #fff;
+}
+
+.portal-brand-link {
+  width: fit-content;
+  cursor: pointer;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.portal-brand-link:hover {
+  transform: translateY(-1px);
+}
+
+.portal-brand-link:hover :deep(.pitstop-icon-wrap) {
+  transform: scale(1.04);
+  box-shadow: 0 8px 18px rgba(239, 99, 59, 0.5);
+}
+
+.portal-brand-link:hover :deep(.pit-part) {
+  color: #f8fafc;
 }
 
 .portal-brand b {
@@ -1762,6 +2287,207 @@ onMounted(async () => {
   font-size: 14px;
 }
 
+.portal-pay-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.portal-pay-opt {
+  text-align: left;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.portal-pay-opt > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.portal-pay-opt b {
+  display: block;
+  font-size: 12px;
+  color: #111827;
+}
+
+.portal-pay-opt small {
+  display: block;
+  font-size: 10.5px;
+  color: #64748b;
+  margin-top: 1px;
+}
+
+.portal-pay-opt strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #111827;
+  white-space: nowrap;
+}
+
+.portal-pay-opt.active {
+  border-color: #e44732;
+  background: #fff5f3;
+}
+
+.portal-pay-opt.active strong {
+  color: #c83c2b;
+}
+
+.portal-pay-radio {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.portal-pay-opt.active .portal-pay-radio,
+.portal-pay-panel.selected .portal-pay-radio {
+  background: #e44732;
+  border-color: #e44732;
+}
+
+.portal-payment-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.portal-pay-panel {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 13px;
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.portal-pay-panel:hover {
+  border-color: #cbd5e1;
+}
+
+.portal-pay-panel.selected {
+  border-color: #e44732;
+  background: #fffdfc;
+  box-shadow: 0 8px 22px rgba(228, 71, 50, 0.11);
+}
+
+.portal-pay-panel label em {
+  font-style: normal;
+  color: #e44732;
+}
+
+.portal-pay-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eef2f6;
+}
+
+.portal-pay-panel-head b {
+  font-size: 13px;
+  color: #111827;
+}
+
+.portal-card-brand {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.portal-card-brand.highlight {
+  border-color: #e44732;
+  background: #fff0ed;
+  color: #c83c2b;
+}
+
+.portal-pay-security {
+  margin-top: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.portal-qr-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.portal-wallet-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.portal-wallet-btn {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 7px;
+  padding: 5px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  transition: all 0.15s;
+}
+
+.portal-wallet-btn.active {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.portal-qr-box {
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 11px;
+  padding: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.portal-qr-svg {
+  width: 144px;
+  height: 144px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
 .portal-confirmed {
   text-align: center;
   padding: 20px 10px;
@@ -1925,6 +2651,8 @@ onMounted(async () => {
   .portal-gallery-grid,
   .portal-step2-services,
   .portal-form-split,
+  .portal-pay-options,
+  .portal-payment-grid,
   .portal-confirmed-grid,
   .portal-footer-top {
     grid-template-columns: 1fr;

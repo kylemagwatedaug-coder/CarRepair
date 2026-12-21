@@ -18,6 +18,7 @@ import {
   Wallet,
   Clock,
   Send,
+  History,
   X,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
@@ -77,6 +78,21 @@ const confirmNotice = ref(null)
 const canCollectConfirmPayment = computed(() =>
   ['admin', 'manager', 'cashier', 'service_advisor'].includes(auth.user?.role)
 )
+
+const confirmExistingPayment = computed(() => {
+  const inv = confirmModalRow.value?.invoice
+  if (!inv || Number(inv.net_paid || 0) <= 0) return null
+  const activePayments = (inv.payments || []).filter((p) => !p.reversal)
+  const latest = activePayments[activePayments.length - 1] || null
+  return {
+    paid: Number(inv.net_paid || 0),
+    balance: Number(inv.balance_due ?? 0),
+    total: Number(inv.total || 0),
+    status: inv.status,
+    method: latest?.method || 'Online',
+    reference_no: latest?.reference_no || '',
+  }
+})
 
 const confirmOrderTotal = computed(() => {
   if (!confirmModalRow.value) return 0
@@ -139,11 +155,31 @@ const receiptInvoiceId = ref(null)
 const reverseModalRow = ref(null)
 const reverseReason = ref('')
 
+// Customer Service History modal
+const historyModalCustomer = ref(null)
+const historyLoading = ref(false)
+
+async function openCustomerHistory(row) {
+  historyModalCustomer.value = { ...row, vehicles: [], repair_orders: [] }
+  historyLoading.value = true
+  try {
+    const { data } = await api.get(`/customers/${row.id}`)
+    historyModalCustomer.value = data
+  } catch (err) {
+    error.value = formatApiError(err, 'Unable to load customer service history.')
+    historyModalCustomer.value = null
+  } finally {
+    historyLoading.value = false
+  }
+}
+
 // Row 3-dots action menu
 const openMenuRow = ref(null)
 const menuPosition = ref({ top: 0, left: 0, openUp: false })
 
 function hasRoleAccess(roles) {
+  const perm = activeTab.value?.requiresPermission
+  if (perm && !auth.permissions?.[perm]) return false
   if (!roles || !roles.length) return true
   return roles.includes(auth.user?.role)
 }
@@ -331,9 +367,20 @@ async function fetchRecords(page = 1) {
   }
 }
 
+function isFieldVisible(field) {
+  if (editingId.value && field.createOnly) return false
+  if (field.roles && !field.roles.includes(auth.user?.role)) return false
+  return true
+}
+
 async function loadSelectOptions(targetTab = modalTab.value) {
   const endpoints = [
-    ...new Set((targetTab?.fields || []).map((f) => f.optionEndpoint).filter(Boolean)),
+    ...new Set(
+      (targetTab?.fields || [])
+        .filter((f) => isFieldVisible(f))
+        .map((f) => f.optionEndpoint)
+        .filter(Boolean)
+    ),
   ]
   await Promise.all(
     endpoints.map(async (ep) => {
@@ -480,15 +527,18 @@ async function openQuickPayModal(invoiceRow) {
   modalOpen.value = true
 }
 
+const editingRowSnapshot = ref(null)
+
 async function openEditModal(row) {
   modalTabOverride.value = null
   editingId.value = row.id
+  editingRowSnapshot.value = row
   formError.value = ''
   fieldErrors.value = {}
 
   Object.keys(formState).forEach((k) => delete formState[k])
   for (const field of modalTab.value.fields) {
-    if (field.createOnly) continue
+    if (!isFieldVisible(field)) continue
     if (field.type === 'password') {
       formState[field.name] = ''
       continue
@@ -511,7 +561,7 @@ async function openEditModal(row) {
 function buildPayload() {
   const payload = {}
   for (const field of modalTab.value.fields) {
-    if (editingId.value && field.createOnly) continue
+    if (!isFieldVisible(field)) continue
     const val = formState[field.name]
     if (field.type === 'password' && editingId.value && !val) continue
     if (field.type === 'checkbox') {
@@ -533,10 +583,11 @@ async function saveRecord() {
   const wasQuickPay = Boolean(modalTabOverride.value && targetTab.key === 'payments')
   try {
     const payload = buildPayload()
+    const baseEndpoint = targetTab.endpoint.split('?')[0]
     if (editingId.value) {
-      await api.put(`${targetTab.endpoint}/${editingId.value}`, payload)
+      await api.put(`${baseEndpoint}/${editingId.value}`, payload)
     } else {
-      await api.post(targetTab.endpoint, payload)
+      await api.post(baseEndpoint, payload)
     }
     closeFormModal()
     if (wasQuickPay) {
@@ -558,7 +609,8 @@ async function deleteRecord(row) {
   if (!window.confirm('Are you sure you want to delete this record?')) return
   error.value = ''
   try {
-    await api.delete(`${activeTab.value.endpoint}/${row.id}`)
+    const baseEndpoint = activeTab.value.endpoint.split('?')[0]
+    await api.delete(`${baseEndpoint}/${row.id}`)
     await fetchRecords(pagination.value.current_page)
   } catch (err) {
     error.value = formatApiError(err, 'Unable to delete record.')
@@ -818,7 +870,7 @@ watch(
 <template>
   <div class="module-intro">
     <div>
-      <small>CARREPAIR MODULE</small>
+      <small>PITSTOP AUTO HUB</small>
       <h2>{{ route.meta.title }}</h2>
       <p>{{ moduleDef.desc }}</p>
     </div>
@@ -948,7 +1000,7 @@ watch(
       </div>
 
       <button
-        v-if="activeTab.supportsMineFilter"
+        v-if="activeTab.supportsMineFilter && auth.user?.role !== 'mechanic'"
         type="button"
         class="rounded-lg border px-3 py-1 text-xs font-semibold transition"
         :class="
@@ -960,6 +1012,12 @@ watch(
       >
         {{ mineOnly ? 'Showing: My Assigned Jobs' : 'My Assigned Jobs' }}
       </button>
+      <span
+        v-else-if="activeTab.supportsMineFilter && auth.user?.role === 'mechanic'"
+        class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700"
+      >
+        Assigned to {{ auth.user?.name }}
+      </span>
     </div>
 
     <div class="table-scroll">
@@ -984,6 +1042,16 @@ watch(
 
             <td>
               <div class="row-actions">
+                <button
+                  v-if="activeTab.supportsServiceHistory"
+                  type="button"
+                  class="icon-btn"
+                  @click="openCustomerHistory(row)"
+                >
+                  <History class="w-3.5 h-3.5" />
+                  History
+                </button>
+
                 <button
                   v-if="canConfirmRow(row)"
                   type="button"
@@ -1113,6 +1181,28 @@ watch(
         <div v-if="formError" class="alert-banner">{{ formError }}</div>
 
         <div
+          v-if="editingId && auth.user?.role === 'mechanic' && editingRowSnapshot"
+          class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1"
+        >
+          <div>
+            <strong>Order:</strong> RO-{{ String(editingRowSnapshot.id).padStart(4, '0') }}
+            · <strong>Customer:</strong> {{ editingRowSnapshot.customer?.full_name || '—' }}
+          </div>
+          <div>
+            <strong>Vehicle:</strong>
+            {{
+              editingRowSnapshot.vehicle
+                ? `${editingRowSnapshot.vehicle.make} ${editingRowSnapshot.vehicle.model} (${editingRowSnapshot.vehicle.plate_no})`
+                : '—'
+            }}
+          </div>
+          <div v-if="(editingRowSnapshot.services || []).length">
+            <strong>Requested Services:</strong>
+            {{ editingRowSnapshot.services.map((s) => s.name).join(', ') }}
+          </div>
+        </div>
+
+        <div
           v-if="editingId && modalTab.supportsLineItems"
           class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
         >
@@ -1120,7 +1210,7 @@ watch(
         </div>
 
         <template v-for="field in modalTab.fields" :key="field.name">
-          <div v-if="!(editingId && field.createOnly)" class="field">
+          <div v-if="isFieldVisible(field)" class="field">
             <label :for="field.name">{{ field.label }}</label>
 
             <select
@@ -1416,16 +1506,45 @@ watch(
         </div>
 
         <div
+          v-if="confirmExistingPayment"
+          class="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-900 space-y-1"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <strong>Online Payment Recorded: {{ formatCurrency(confirmExistingPayment.paid) }}</strong>
+            <span class="badge good">
+              {{ confirmExistingPayment.balance > 0 ? '50% Downpayment Paid' : 'Fully Paid Online' }}
+            </span>
+          </div>
+          <div class="text-emerald-800">
+            Method: <strong>{{ confirmExistingPayment.method }}</strong>
+            <span v-if="confirmExistingPayment.reference_no">
+              · Ref: <strong>{{ confirmExistingPayment.reference_no }}</strong>
+            </span>
+          </div>
+          <div class="text-emerald-800">
+            Remaining Balance: <strong>{{ formatCurrency(confirmExistingPayment.balance) }}</strong>
+            <span class="text-emerald-700">(of {{ formatCurrency(confirmExistingPayment.total) }})</span>
+          </div>
+        </div>
+
+        <div
           v-if="canCollectConfirmPayment && confirmOrderTotal > 0"
           class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
               <input v-model="confirmCollectPayment" type="checkbox" />
-              <span>Record Partial / Initial Payment (Optional)</span>
+              <span>
+                {{
+                  confirmExistingPayment
+                    ? 'Record Additional / Remaining Payment'
+                    : 'Record Partial / Initial Payment (Optional)'
+                }}
+              </span>
             </label>
             <span class="text-xs font-semibold text-slate-600">
-              Total Due: <strong class="text-slate-900">{{ formatCurrency(confirmOrderTotal) }}</strong>
+              {{ confirmExistingPayment ? 'Balance Due:' : 'Total Due:' }}
+              <strong class="text-slate-900">{{ formatCurrency(confirmOrderTotal) }}</strong>
             </span>
           </div>
 
@@ -1564,6 +1683,69 @@ watch(
         <button type="submit" class="primary" :disabled="saving">Apply adjustment</button>
       </div>
     </form>
+  </div>
+
+  <!-- Customer Service History Modal -->
+  <div v-if="historyModalCustomer" class="modal-backdrop" @click.self="historyModalCustomer = null">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3>Customer Service History — {{ historyModalCustomer.full_name }}</h3>
+          <small class="text-slate-500">
+            {{ historyModalCustomer.phone || 'No phone' }} · {{ historyModalCustomer.email || 'No email' }}
+          </small>
+        </div>
+        <button type="button" class="icon-btn" @click="historyModalCustomer = null">
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+      <div class="modal-body">
+        <div v-if="historyLoading" class="empty">Loading service history...</div>
+        <template v-else>
+          <div v-if="(historyModalCustomer.vehicles || []).length" class="flex flex-wrap gap-2">
+            <span
+              v-for="v in historyModalCustomer.vehicles"
+              :key="v.id"
+              class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700"
+            >
+              {{ v.make }} {{ v.model }} ({{ v.plate_no }})
+            </span>
+          </div>
+
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>ORDER</th>
+                  <th>VEHICLE</th>
+                  <th>SERVICES</th>
+                  <th>MECHANIC</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="ro in historyModalCustomer.repair_orders || []" :key="ro.id">
+                  <td>
+                    <b>RO-{{ String(ro.id).padStart(4, '0') }}</b>
+                    <small>{{ String(ro.appointment_at || ro.created_at || '').slice(0, 10) }}</small>
+                  </td>
+                  <td>{{ ro.vehicle ? `${ro.vehicle.make} ${ro.vehicle.model} (${ro.vehicle.plate_no})` : '—' }}</td>
+                  <td>{{ (ro.services || []).map((s) => s.name).join(', ') || 'General Service' }}</td>
+                  <td>{{ ro.mechanic?.full_name || 'Unassigned' }}</td>
+                  <td><span class="badge" :class="badgeClass(ro.status)">{{ ro.status }}</span></td>
+                </tr>
+                <tr v-if="!(historyModalCustomer.repair_orders || []).length">
+                  <td colspan="5" class="empty">No repair orders recorded for this customer yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="outline" @click="historyModalCustomer = null">Close</button>
+      </div>
+    </div>
   </div>
 
   <!-- Audited Payment Reversal Modal -->

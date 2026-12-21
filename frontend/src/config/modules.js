@@ -154,11 +154,13 @@ export const moduleDefinitions = {
         createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         deleteRoles: ['admin', 'manager'],
+        supportsServiceHistory: true,
         columns: [
           { key: 'full_name', label: 'Customer', subKey: 'email' },
           { key: 'phone', label: 'Phone' },
           { key: 'address', label: 'Address' },
           { key: 'vehicles_count', label: 'Vehicles' },
+          { key: 'repair_orders_count', label: 'Service Visits' },
         ],
         fields: [
           { name: 'full_name', label: 'Full Name', type: 'text', required: true },
@@ -279,6 +281,14 @@ export const moduleDefinitions = {
             label: 'Totals',
             render: (row) =>
               formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
+            subRender: (row) => {
+              const paid = Number(row.invoice?.net_paid || 0)
+              if (!paid) return ''
+              const bal = Number(row.invoice?.balance_due ?? 0)
+              return bal > 0
+                ? `Paid ${formatCurrency(paid)} · Bal ${formatCurrency(bal)}`
+                : `Paid ${formatCurrency(paid)} (Full)`
+            },
           },
           {
             key: 'status',
@@ -293,6 +303,7 @@ export const moduleDefinitions = {
             label: 'Customer',
             type: 'select',
             required: true,
+            roles: ['admin', 'manager', 'service_advisor', 'staff'],
             optionEndpoint: '/customers',
             optionLabel: (item) => item.full_name,
           },
@@ -301,6 +312,7 @@ export const moduleDefinitions = {
             label: 'Vehicle',
             type: 'select',
             required: true,
+            roles: ['admin', 'manager', 'service_advisor', 'staff'],
             optionEndpoint: '/vehicles',
             dependsOn: 'customer_id',
             optionLabel: (item) =>
@@ -310,6 +322,7 @@ export const moduleDefinitions = {
             name: 'mechanic_id',
             label: 'Assigned Mechanic',
             type: 'select',
+            roles: ['admin', 'manager', 'service_advisor', 'staff'],
             optionEndpoint: '/employees',
             optionLabel: (item) => `${item.full_name} (${item.position})`,
           },
@@ -318,18 +331,31 @@ export const moduleDefinitions = {
             label: 'Status',
             type: 'select',
             required: true,
-            createOnly: true,
             default: 'Pending',
             options: REPAIR_STATUSES.map((s) => ({ value: s, label: s })),
           },
-          { name: 'diagnosis', label: 'Diagnosis', type: 'textarea' },
-          { name: 'notes', label: 'Notes', type: 'textarea' },
+          {
+            name: 'priority',
+            label: 'Priority',
+            type: 'select',
+            default: 'Normal',
+            roles: ['admin', 'manager', 'service_advisor', 'staff'],
+            options: [
+              { value: 'Low', label: 'Low' },
+              { value: 'Normal', label: 'Normal' },
+              { value: 'High', label: 'High' },
+              { value: 'Urgent', label: 'Urgent' },
+            ],
+          },
+          { name: 'diagnosis', label: 'Diagnosis & Inspection Results', type: 'textarea' },
+          { name: 'notes', label: 'Repair Notes & Reported Issues', type: 'textarea' },
         ],
       },
       {
         key: 'appointments',
         label: 'Customer Appointments',
         endpoint: '/repair-orders?appointments_only=1',
+        allowedRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         createLabel: 'New repair order',
         createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         editRoles: ['admin', 'manager', 'service_advisor', 'mechanic', 'staff'],
@@ -380,6 +406,14 @@ export const moduleDefinitions = {
             label: 'Estimate',
             render: (row) =>
               formatCurrency(Number(row.labor_total || 0) + Number(row.parts_total || 0)),
+            subRender: (row) => {
+              const paid = Number(row.invoice?.net_paid || 0)
+              if (!paid) return 'Unpaid'
+              const bal = Number(row.invoice?.balance_due ?? 0)
+              return bal > 0
+                ? `Downpayment: ${formatCurrency(paid)} · Bal: ${formatCurrency(bal)}`
+                : `Paid in Full (${formatCurrency(paid)})`
+            },
           },
           {
             key: 'status',
@@ -431,9 +465,10 @@ export const moduleDefinitions = {
         key: 'services',
         label: 'Service Catalog',
         endpoint: '/services',
+        allowedRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         createLabel: 'Add service',
-        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
-        editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        createRoles: ['admin', 'manager'],
+        editRoles: ['admin', 'manager'],
         deleteRoles: ['admin', 'manager'],
         columns: [
           { key: 'name', label: 'Service Name', subKey: 'description' },
@@ -464,10 +499,11 @@ export const moduleDefinitions = {
         label: 'Spare Parts',
         endpoint: '/parts',
         createLabel: 'Add spare part',
-        createRoles: ['admin', 'manager', 'service_advisor', 'inventory'],
-        editRoles: ['admin', 'manager', 'service_advisor', 'inventory'],
-        stockRoles: ['admin', 'manager', 'service_advisor', 'inventory'],
+        createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
+        stockRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         deleteRoles: ['admin', 'manager'],
+        requiresPermission: 'can_manage_inventory',
         supportsStockAdjust: true,
         columns: [
           { key: 'name', label: 'Part', subKey: 'sku' },
@@ -500,6 +536,7 @@ export const moduleDefinitions = {
         createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         deleteRoles: ['admin', 'manager'],
+        requiresPermission: 'can_manage_inventory',
         columns: [
           { key: 'name', label: 'Supplier', subKey: 'email' },
           { key: 'contact_no', label: 'Contact Number' },

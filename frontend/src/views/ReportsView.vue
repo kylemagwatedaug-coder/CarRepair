@@ -178,7 +178,7 @@ function exportCurrentCsv() {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `carrepair-${activeTab.value}-report.csv`
+  link.download = `pitstop-${activeTab.value}-report.csv`
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -189,7 +189,7 @@ onMounted(loadReports)
 <template>
   <div class="module-intro">
     <div>
-      <small>CARREPAIR MODULE</small>
+      <small>PITSTOP AUTO HUB</small>
       <h2>Reports & Analytics</h2>
       <p>Review total sales, repair progress, and low-stock parts.</p>
     </div>

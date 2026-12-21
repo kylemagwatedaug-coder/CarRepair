@@ -14,7 +14,7 @@ class CustomerController extends ApiController
     {
         Gate::authorize('viewAny', Customer::class);
 
-        return $this->list(Customer::withCount('vehicles'), $request);
+        return $this->list(Customer::withCount(['vehicles', 'repairOrders']), $request);
     }
 
     public function store(SaveCustomerRequest $request): JsonResponse
@@ -28,7 +28,12 @@ class CustomerController extends ApiController
     {
         Gate::authorize('view', $customer);
 
-        return response()->json($customer->load('vehicles'));
+        return response()->json(
+            $customer->load([
+                'vehicles',
+                'repairOrders' => fn ($q) => $q->with(['vehicle', 'mechanic:id,full_name,position', 'services:id,name', 'invoice'])->latest('id'),
+            ])
+        );
     }
 
     public function update(SaveCustomerRequest $request, Customer $customer): JsonResponse

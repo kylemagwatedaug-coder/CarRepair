@@ -28,7 +28,7 @@ class InvoiceReceiptMail extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "CarRepair Official Receipt ({$this->invoiceCode})",
+            subject: "Pitstop Auto Hub Official Receipt ({$this->invoiceCode})",
         );
     }
 

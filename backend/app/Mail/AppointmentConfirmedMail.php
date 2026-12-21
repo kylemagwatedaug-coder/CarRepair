@@ -26,7 +26,7 @@ class AppointmentConfirmedMail extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "CarRepair Appointment Confirmed ({$this->reference})",
+            subject: "Pitstop Auto Hub Appointment Confirmed ({$this->reference})",
         );
     }
 

@@ -12,6 +12,7 @@ use App\Models\Payment;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Vehicle;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Mailable;
@@ -25,11 +26,21 @@ use Throwable;
 
 class RepairOrderController extends ApiController
 {
+    private function relationsForUser(Request $request): array
+    {
+        if ($request->user()?->hasRole('mechanic')) {
+            return ['customer:id,full_name', 'vehicle', 'mechanic', 'services', 'parts'];
+        }
+
+        return ['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal'];
+    }
+
     public function index(Request $request): JsonResponse
     {
         Gate::authorize('viewAny', RepairOrder::class);
 
-        $query = RepairOrder::with(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+        $query = RepairOrder::with($this->relationsForUser($request));
+        $user = $request->user();
 
         if ($request->boolean('appointments_only')) {
             $query->whereNotNull('appointment_at');
@@ -39,12 +50,41 @@ class RepairOrderController extends ApiController
             $query->where('status', $request->string('status')->toString());
         }
 
-        if ($request->boolean('mine') && $request->user()) {
-            $userId = $request->user()->id;
+        // Mechanics strictly view only their own assigned repair orders
+        if ($user && ($user->hasRole('mechanic') || $request->boolean('mine'))) {
+            $userId = $user->id;
             $query->whereHas('mechanic', fn ($q) => $q->where('user_id', $userId));
         }
 
-        return $this->list($query, $request);
+        if ($request->filled('search')) {
+            $term = trim($request->string('search')->toString());
+            $roId = preg_match('/^ro-?0*(\d+)$/i', $term, $m) ? (int) $m[1] : (ctype_digit($term) ? (int) $term : null);
+
+            $query->where(function (Builder $q) use ($term, $roId) {
+                if ($roId !== null) {
+                    $q->orWhere('id', $roId);
+                }
+
+                $q->orWhere('status', 'like', "%{$term}%")
+                    ->orWhere('diagnosis', 'like', "%{$term}%")
+                    ->orWhere('notes', 'like', "%{$term}%")
+                    ->orWhereHas('customer', function (Builder $cq) use ($term) {
+                        $cq->where('full_name', 'like', "%{$term}%")
+                            ->orWhere('email', 'like', "%{$term}%")
+                            ->orWhere('phone', 'like', "%{$term}%");
+                    })
+                    ->orWhereHas('vehicle', function (Builder $vq) use ($term) {
+                        $vq->where('plate_no', 'like', "%{$term}%")
+                            ->orWhere('make', 'like', "%{$term}%")
+                            ->orWhere('model', 'like', "%{$term}%");
+                    })
+                    ->orWhereHas('mechanic', function (Builder $mq) use ($term) {
+                        $mq->where('full_name', 'like', "%{$term}%");
+                    });
+            });
+        }
+
+        return response()->json($query->latest('id')->paginate($this->perPage($request)));
     }
 
     public function store(SaveRepairOrderRequest $request): JsonResponse
@@ -70,12 +110,12 @@ class RepairOrderController extends ApiController
         return $this->created($order);
     }
 
-    public function show(RepairOrder $repairOrder): JsonResponse
+    public function show(Request $request, RepairOrder $repairOrder): JsonResponse
     {
         Gate::authorize('view', $repairOrder);
 
         return response()->json(
-            $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal'])
+            $repairOrder->load($this->relationsForUser($request))
         );
     }
 
@@ -83,13 +123,26 @@ class RepairOrderController extends ApiController
     {
         Gate::authorize('update', $repairOrder);
 
+        $relations = $this->relationsForUser($request);
         $data = $request->validated();
+        if ($request->user()?->hasRole('mechanic')) {
+            $data = Arr::only($data, [
+                'status',
+                'diagnosis',
+                'vehicle_condition',
+                'recommended_services',
+                'notes',
+                'services',
+                'parts',
+            ]);
+        }
+
         $customerId = (int) ($data['customer_id'] ?? $repairOrder->customer_id);
         $vehicleId = (int) ($data['vehicle_id'] ?? $repairOrder->vehicle_id);
         $this->ensureVehicleBelongsToCustomer($vehicleId, $customerId);
 
         $previousStatus = $repairOrder->status;
-        $updated = DB::transaction(function () use ($repairOrder, $data, $previousStatus) {
+        $updated = DB::transaction(function () use ($repairOrder, $data, $previousStatus, $relations) {
             $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
             $nextStatus = $fields['status'] ?? $previousStatus;
 
@@ -108,11 +161,11 @@ class RepairOrderController extends ApiController
                 $this->syncLineItems($repairOrder, $data);
             }
 
-            return $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+            return $repairOrder->fresh($relations);
         });
 
         if ($this->notifyStatusTransition($updated, $previousStatus)) {
-            $updated->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+            $updated->refresh()->load($relations);
         }
 
         return $this->updated($updated);
@@ -122,6 +175,7 @@ class RepairOrderController extends ApiController
     {
         Gate::authorize('updateStatus', $repairOrder);
 
+        $relations = $this->relationsForUser($request);
         $previousStatus = $repairOrder->status;
         $status = $request->validated('status');
 
@@ -137,16 +191,70 @@ class RepairOrderController extends ApiController
             }
         });
 
-        $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+        $repairOrder->load($relations);
 
         $emailResult = $this->notifyStatusTransition($repairOrder, $previousStatus);
         if ($emailResult !== null) {
-            $repairOrder->refresh()->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
+            $repairOrder->refresh()->load($relations);
         }
 
         return response()->json([
             'message' => 'Updated successfully',
             'data' => $repairOrder,
+            'email' => $emailResult,
+        ]);
+    }
+
+    public function checkIn(RepairOrder $repairOrder): JsonResponse
+    {
+        Gate::authorize('confirm', $repairOrder);
+
+        if ($repairOrder->status === 'Cancelled') {
+            throw ValidationException::withMessages([
+                'status' => ['Cannot check in a cancelled repair order.'],
+            ]);
+        }
+
+        $nextStatus = in_array($repairOrder->status, ['Pending', 'Confirmed'], true)
+            ? 'Diagnosing'
+            : $repairOrder->status;
+
+        $repairOrder->update([
+            'checked_in_at' => $repairOrder->checked_in_at ?? now(),
+            'opened_at' => $repairOrder->opened_at ?? now(),
+            'confirmed_at' => $repairOrder->confirmed_at ?? now(),
+            'status' => $nextStatus,
+        ]);
+
+        return response()->json([
+            'message' => 'Customer vehicle checked in to workshop.',
+            'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal']),
+        ]);
+    }
+
+    public function checkOut(RepairOrder $repairOrder): JsonResponse
+    {
+        Gate::authorize('confirm', $repairOrder);
+
+        if ($repairOrder->status === 'Cancelled') {
+            throw ValidationException::withMessages([
+                'status' => ['Cannot check out a cancelled repair order.'],
+            ]);
+        }
+
+        $previousStatus = $repairOrder->status;
+        $repairOrder->update([
+            'checked_out_at' => now(),
+            'closed_at' => $repairOrder->closed_at ?? now(),
+            'status' => 'Completed',
+        ]);
+
+        $repairOrder->load(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal']);
+        $emailResult = $this->notifyStatusTransition($repairOrder, $previousStatus);
+
+        return response()->json([
+            'message' => 'Vehicle checked out and repair order completed.',
+            'data' => $repairOrder->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice.payments.reversal']),
             'email' => $emailResult,
         ]);
     }
@@ -418,6 +526,16 @@ class RepairOrderController extends ApiController
 
         if ($totals !== []) {
             $order->update($totals);
+
+            $invoice = $order->invoice()->lockForUpdate()->first();
+            if ($invoice && $invoice->status !== 'Void') {
+                $nextSubtotal = round((float) $order->labor_total + (float) $order->parts_total, 2);
+                $invoice->update([
+                    'subtotal' => $nextSubtotal,
+                    'total' => round($nextSubtotal + (float) $invoice->tax, 2),
+                ]);
+                $invoice->syncPaymentStatus();
+            }
         }
     }
 }

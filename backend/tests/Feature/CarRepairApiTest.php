@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Mail\AppointmentBookedMail;
 use App\Mail\AppointmentConfirmedMail;
 use App\Mail\InvoiceReceiptMail;
+use App\Mail\PasswordResetCodeMail;
 use App\Mail\RepairStatusUpdatedMail;
 use App\Models\Customer;
 use App\Models\Employee;
@@ -335,6 +336,12 @@ class CarRepairApiTest extends TestCase
             'preferred_date' => $date,
             'time_slot' => '08:00',
             'notes' => 'Engine knocking sound',
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'card',
+            'cardholder_name' => 'Juan Dela Cruz',
+            'card_number' => '4111 2222 3333 4444',
+            'card_expiry' => '12/29',
+            'card_cvv' => '123',
         ];
 
         $this->postJson('/api/public/appointments', $payload)
@@ -401,7 +408,7 @@ class CarRepairApiTest extends TestCase
 
         $date = now()->addDays(2)->toDateString();
 
-        // Book with email only (no phone number)
+        // Book with email only (no phone number) + QR downpayment
         $bookingResponse = $this->postJson('/api/public/appointments', [
             'service_ids' => [$service->id],
             'full_name' => 'Carlo Mendoza',
@@ -412,6 +419,10 @@ class CarRepairApiTest extends TestCase
             'preferred_date' => $date,
             'time_slot' => '09:30',
             'notes' => 'Synthetic oil please',
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'qr',
+            'qr_wallet' => 'GCash',
+            'qr_reference_no' => '901234567',
         ])->assertStatus(201)
             ->assertJsonPath('data.status', 'Pending');
 
@@ -582,6 +593,12 @@ class CarRepairApiTest extends TestCase
             'plate_no' => 'LZA-2026',
             'preferred_date' => $date,
             'time_slot' => '08:00',
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'card',
+            'cardholder_name' => 'Liza Soberano',
+            'card_number' => '5200 1111 2222 3333',
+            'card_expiry' => '11/29',
+            'card_cvv' => '456',
         ])->assertStatus(201)
             ->assertJsonPath('email.status', 'sent');
 
@@ -616,6 +633,10 @@ class CarRepairApiTest extends TestCase
             'plate_no' => 'LZA-2027',
             'preferred_date' => $nextDate,
             'time_slot' => '13:30',
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'qr',
+            'qr_wallet' => 'Maya',
+            'qr_reference_no' => 'MYA889900',
         ])->assertStatus(201);
         $secondId = $secondBooking->json('data.id');
 
@@ -944,6 +965,12 @@ class CarRepairApiTest extends TestCase
             'preferred_date' => $targetDate,
             'time_slot' => '09:30',
             'mechanic_id' => $chosen['id'],
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'card',
+            'cardholder_name' => 'Test Mechanic Picker',
+            'card_number' => '4242 4242 4242 4242',
+            'card_expiry' => '10/29',
+            'card_cvv' => '321',
         ])->assertStatus(201);
 
         $bookRes->assertJsonPath('data.mechanic', 'Marco Villanueva');
@@ -980,6 +1007,10 @@ class CarRepairApiTest extends TestCase
             'preferred_date' => $targetDate,
             'time_slot' => '09:30',
             'mechanic_id' => $chosen['id'],
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'qr',
+            'qr_wallet' => 'GCash',
+            'qr_reference_no' => 'GCASH123456',
         ])->assertStatus(422);
 
         $this->getJson('/api/public/appointments?plate_no=MCH-600&email=picker@example.test')
@@ -1032,5 +1063,458 @@ class CarRepairApiTest extends TestCase
             ->assertJsonPath('email.status', 'sent');
 
         Mail::assertQueued(AppointmentConfirmedMail::class);
+    }
+
+    public function test_public_booking_requires_card_or_qr_downpayment_masks_card_and_syncs_invoice_totals(): void
+    {
+        $service = Service::create([
+            'name' => 'Brake Repair',
+            'labor_hours' => 2.0,
+            'base_price' => 1200,
+            'is_active' => true,
+        ]);
+        $part = Part::create([
+            'sku' => 'BRK-900',
+            'name' => 'Front Brake Pads',
+            'stock_qty' => 6,
+            'reorder_level' => 2,
+            'unit_cost' => 1100,
+            'unit_price' => 1750,
+        ]);
+
+        $date = now()->addDays(2)->toDateString();
+
+        $basePayload = [
+            'service_ids' => [$service->id],
+            'full_name' => 'Elena Cruz',
+            'email' => 'elena@example.test',
+            'vehicle_make' => 'Toyota',
+            'vehicle_model' => 'Vios',
+            'plate_no' => 'DPY-100',
+            'preferred_date' => $date,
+            'time_slot' => '15:00',
+        ];
+
+        // 1. Missing online downpayment is rejected
+        $this->postJson('/api/public/appointments', $basePayload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['payment_option', 'payment_channel']);
+
+        // 2. Expired or malformed card is rejected
+        $this->postJson('/api/public/appointments', array_merge($basePayload, [
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'card',
+            'cardholder_name' => 'Elena Cruz',
+            'card_number' => '41112222',
+            'card_expiry' => '01/20',
+            'card_cvv' => '99',
+        ]))->assertStatus(422)
+            ->assertJsonValidationErrors(['card_number', 'card_expiry', 'card_cvv']);
+
+        // 3. Valid 50% card downpayment creates Partially Paid invoice & masked reference (never stores full PAN/CVV)
+        $rawPan = '4532987654328899';
+        $cardRes = $this->postJson('/api/public/appointments', array_merge($basePayload, [
+            'payment_option' => 'downpayment',
+            'payment_channel' => 'card',
+            'cardholder_name' => 'Elena Cruz',
+            'card_number' => '4532 9876 5432 8899',
+            'card_expiry' => '12/29',
+            'card_cvv' => '789',
+        ]))->assertStatus(201);
+
+        $cardRes->assertJsonPath('data.payment.amount_paid', 600)
+            ->assertJsonPath('data.payment.balance_due', 600)
+            ->assertJsonPath('data.payment.method', 'Card')
+            ->assertJsonPath('data.payment.invoice_status', 'Partially Paid');
+
+        $referenceNo = (string) $cardRes->json('data.payment.reference_no');
+        $this->assertStringStartsWith('DEMO-VISA-8899-', $referenceNo);
+        $this->assertStringNotContainsString($rawPan, $referenceNo);
+
+        // 4. QR code full payment booking records 100% Paid invoice and shows in lookup
+        $qrRes = $this->postJson('/api/public/appointments', array_merge($basePayload, [
+            'full_name' => 'Rico Blanco',
+            'email' => 'rico@example.test',
+            'plate_no' => 'DPY-200',
+            'payment_option' => 'full',
+            'payment_channel' => 'qr',
+            'qr_wallet' => 'GCash',
+            'qr_reference_no' => '9988776655',
+        ]))->assertStatus(201)
+            ->assertJsonPath('data.payment.amount_paid', 1200)
+            ->assertJsonPath('data.payment.balance_due', 0)
+            ->assertJsonPath('data.payment.method', 'GCash')
+            ->assertJsonPath('data.payment.reference_no', 'QR-GCASH-9988776655')
+            ->assertJsonPath('data.payment.invoice_status', 'Paid');
+
+        $qrOrderId = $qrRes->json('data.id');
+
+        $this->getJson('/api/public/appointments?plate_no=DPY-200&email=rico@example.test')
+            ->assertOk()
+            ->assertJsonPath('data.0.amount_paid', 1200)
+            ->assertJsonPath('data.0.balance_due', 0)
+            ->assertJsonPath('data.0.invoice_status', 'Paid');
+
+        // 5. Adding spare parts at workshop recalculates existing invoice subtotal/total and updates balance
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Sanctum::actingAs($admin);
+
+        $this->putJson("/api/repair-orders/{$qrOrderId}", [
+            'services' => [['service_id' => $service->id]],
+            'parts' => [['part_id' => $part->id, 'quantity' => 1]],
+        ])->assertOk();
+
+        $updatedInvoice = RepairOrder::findOrFail($qrOrderId)->invoice()->firstOrFail();
+        $this->assertSame('2950.00', (string) $updatedInvoice->total);
+        $this->assertSame('Partially Paid', $updatedInvoice->status);
+        $this->assertEquals(1750.0, $updatedInvoice->balance_due);
+    }
+
+    public function test_username_login_remember_me_password_reset_and_strict_role_access(): void
+    {
+        Mail::fake();
+
+        $admin = User::factory()->create([
+            'name' => 'Admin Boss',
+            'email' => 'boss.admin@carrepair.local',
+            'password' => Hash::make('AdminPass123'),
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $staff = User::factory()->create([
+            'name' => 'Reception Desk',
+            'email' => 'frontdesk@carrepair.local',
+            'password' => Hash::make('StaffPass123'),
+            'role' => 'staff',
+            'is_active' => true,
+        ]);
+
+        $mechOneUser = User::factory()->create([
+            'name' => 'Ramon Tech',
+            'email' => 'ramon.tech@carrepair.local',
+            'password' => Hash::make('MechPass123'),
+            'role' => 'mechanic',
+            'is_active' => true,
+        ]);
+        $mechOneEmp = Employee::create([
+            'user_id' => $mechOneUser->id,
+            'full_name' => 'Ramon Tech',
+            'email' => 'ramon.tech@carrepair.local',
+            'position' => 'Engine Repair Mechanic',
+            'status' => 'Active',
+        ]);
+
+        $mechTwoEmp = Employee::create([
+            'full_name' => 'Other Tech',
+            'email' => 'other.tech@carrepair.local',
+            'position' => 'Brake Repair Mechanic',
+            'status' => 'Active',
+        ]);
+
+        // 1. Login via username (email prefix) + remember=true returns role-specific redirect
+        $adminLogin = $this->postJson('/api/login', [
+            'login' => 'boss.admin',
+            'password' => 'AdminPass123',
+            'remember' => true,
+        ])->assertOk()
+            ->assertJsonPath('redirect_to', '/admin/dashboard')
+            ->assertJsonPath('remember', true);
+
+        $this->assertNotEmpty($adminLogin->json('token'));
+
+        // Login via account display name for mechanic
+        $this->postJson('/api/login', [
+            'login' => 'Ramon Tech',
+            'password' => 'MechPass123',
+            'remember' => false,
+        ])->assertOk()
+            ->assertJsonPath('redirect_to', '/mechanic/dashboard')
+            ->assertJsonPath('remember', false);
+
+        // Login for staff returns /staff/dashboard
+        $this->postJson('/api/login', [
+            'login' => 'frontdesk',
+            'password' => 'StaffPass123',
+        ])->assertOk()
+            ->assertJsonPath('redirect_to', '/staff/dashboard');
+
+        // 2. Forgot password + 6-digit code reset updates password in database
+        $capturedCode = null;
+        $this->postJson('/api/forgot-password', [
+            'email' => 'frontdesk@carrepair.local',
+        ])->assertOk();
+
+        Mail::assertSent(PasswordResetCodeMail::class, function (PasswordResetCodeMail $mail) use (&$capturedCode) {
+            $capturedCode = $mail->code;
+
+            return $mail->hasTo('frontdesk@carrepair.local') && strlen($mail->code) === 6;
+        });
+
+        $this->assertNotNull($capturedCode);
+
+        $this->postJson('/api/reset-password', [
+            'email' => 'frontdesk@carrepair.local',
+            'code' => $capturedCode,
+            'password' => 'NewStaffPass99',
+            'password_confirmation' => 'NewStaffPass99',
+        ])->assertOk();
+
+        $this->postJson('/api/login', [
+            'login' => 'frontdesk@carrepair.local',
+            'password' => 'StaffPass123',
+        ])->assertStatus(422);
+
+        $this->postJson('/api/login', [
+            'login' => 'frontdesk@carrepair.local',
+            'password' => 'NewStaffPass99',
+        ])->assertOk();
+
+        // 3. Staff / Receptionist permissions: can register customers, vehicles, and repair orders, but blocked from admin-only modules
+        Sanctum::actingAs($staff);
+
+        $custRes = $this->postJson('/api/customers', [
+            'full_name' => 'Walk-in Client',
+            'phone' => '09171230000',
+            'email' => 'walkin@example.test',
+        ])->assertStatus(201);
+        $custId = $custRes->json('data.id');
+
+        $vehRes = $this->postJson('/api/vehicles', [
+            'customer_id' => $custId,
+            'plate_no' => 'WLK-101',
+            'make' => 'Toyota',
+            'model' => 'Vios',
+        ])->assertStatus(201);
+        $vehId = $vehRes->json('data.id');
+
+        $assignedOrderRes = $this->postJson('/api/repair-orders', [
+            'customer_id' => $custId,
+            'vehicle_id' => $vehId,
+            'mechanic_id' => $mechOneEmp->id,
+            'status' => 'Diagnosing',
+            'notes' => 'Customer reported rough idle',
+        ])->assertStatus(201);
+        $assignedOrderId = $assignedOrderRes->json('data.id');
+
+        $otherOrderRes = $this->postJson('/api/repair-orders', [
+            'customer_id' => $custId,
+            'vehicle_id' => $vehId,
+            'mechanic_id' => $mechTwoEmp->id,
+            'status' => 'Pending',
+        ])->assertStatus(201);
+        $otherOrderId = $otherOrderRes->json('data.id');
+
+        // Staff cannot access user accounts, create employees, modify service pricing, manage inventory stock, or view financial reports
+        $this->getJson('/api/users')->assertStatus(403);
+        $this->postJson('/api/employees', [
+            'full_name' => 'Unauthorized Hire',
+            'email' => 'unauth@example.test',
+            'position' => 'Mechanic',
+            'status' => 'Active',
+        ])->assertStatus(403);
+        $this->postJson('/api/services', [
+            'name' => 'Unauthorized Pricing',
+            'labor_hours' => 1,
+            'base_price' => 999,
+        ])->assertStatus(403);
+        $this->postJson('/api/parts', [
+            'sku' => 'NOPE-1',
+            'name' => 'Blocked Part',
+            'stock_qty' => 5,
+            'reorder_level' => 2,
+            'unit_cost' => 10,
+            'unit_price' => 20,
+        ])->assertStatus(403);
+        $this->getJson('/api/reports/sales')->assertStatus(403);
+        $this->getJson('/api/reports/analytics')->assertStatus(403);
+        $this->getJson('/api/reports/dashboard')
+            ->assertOk()
+            ->assertJsonPath('sales_total', null);
+
+        // 4. Mechanic permissions: strictly scoped to assigned orders, can update status & inspection notes, blocked from other modules
+        Sanctum::actingAs($mechOneUser);
+
+        $mechList = $this->getJson('/api/repair-orders')->assertOk();
+        $this->assertCount(1, $mechList->json('data'));
+        $this->assertSame($assignedOrderId, $mechList->json('data.0.id'));
+
+        $this->getJson("/api/repair-orders/{$otherOrderId}")->assertStatus(403);
+        $this->patchJson("/api/repair-orders/{$otherOrderId}/status", ['status' => 'In Progress'])->assertStatus(403);
+
+        // Mechanic can update diagnosis, repair notes, and status on assigned order (cannot hijack mechanic_id)
+        $this->putJson("/api/repair-orders/{$assignedOrderId}", [
+            'mechanic_id' => $mechTwoEmp->id,
+            'status' => 'In Progress',
+            'diagnosis' => 'Dirty throttle body and worn spark plugs',
+            'notes' => 'Cleaned throttle body; completing road test',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'In Progress')
+            ->assertJsonPath('data.diagnosis', 'Dirty throttle body and worn spark plugs')
+            ->assertJsonPath('data.mechanic_id', $mechOneEmp->id);
+
+        // Mechanic blocked from customers, employees, invoices, payments, and users endpoints
+        $this->getJson('/api/users')->assertStatus(403);
+        $this->getJson('/api/employees')->assertStatus(403);
+        $this->getJson('/api/customers')->assertStatus(403);
+        $this->getJson('/api/vehicles')->assertStatus(403);
+        $this->getJson('/api/invoices')->assertStatus(403);
+        $this->getJson('/api/payments')->assertStatus(403);
+
+        // Admin retains full access including dashboard sales_total
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/reports/dashboard')
+            ->assertOk()
+            ->assertJsonPath('role_scope', 'admin');
+    }
+
+    public function test_role_specific_dashboards_notifications_checkin_inspection_and_settings(): void
+    {
+        $this->seed(CarRepairDemoSeeder::class);
+
+        $admin = User::where('email', 'admin@carrepair.local')->firstOrFail();
+        $mechanicUser = User::where('email', 'ramon@carrepair.local')->firstOrFail();
+        $staff = User::factory()->create([
+            'name' => 'Front Desk Staff',
+            'email' => 'desk.staff@carrepair.local',
+            'role' => 'staff',
+            'is_active' => true,
+        ]);
+
+        // 1. Admin Dashboard (all overview KPIs, monthly revenue, inventory alerts, staff availability) + Settings + Notifications
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/reports/dashboard')
+            ->assertOk()
+            ->assertJsonPath('role_scope', 'admin')
+            ->assertJsonStructure([
+                'total_customers',
+                'total_vehicles',
+                'total_appointments',
+                'total_walk_ins',
+                'pending_repairs',
+                'ongoing_repairs',
+                'completed_repairs',
+                'total_revenue',
+                'monthly_revenue',
+                'inventory_alerts',
+                'staff_availability',
+            ]);
+
+        $this->getJson('/api/notifications')
+            ->assertOk()
+            ->assertJsonPath('role', 'admin')
+            ->assertJsonStructure(['count', 'data']);
+
+        $this->getJson('/api/settings')
+            ->assertOk()
+            ->assertJsonPath('data.allow_staff_inventory', false);
+
+        // 2. Staff Dashboard, Check-In/Check-Out, Service History, Notifications, and Restricted Settings
+        Sanctum::actingAs($staff);
+        $this->getJson('/api/settings')->assertStatus(403);
+        $this->putJson('/api/settings', ['workshop_name' => 'Hacked'])->assertStatus(403);
+
+        $this->getJson('/api/reports/dashboard')
+            ->assertOk()
+            ->assertJsonPath('role_scope', 'staff')
+            ->assertJsonPath('sales_total', null)
+            ->assertJsonStructure([
+                'todays_appointments_count',
+                'todays_walk_ins_count',
+                'pending_requests_count',
+                'active_repairs_count',
+                'vehicles_in_shop_count',
+                'awaiting_pickup_count',
+            ]);
+
+        $this->getJson('/api/notifications')
+            ->assertOk()
+            ->assertJsonPath('role', 'staff');
+
+        $customer = Customer::firstOrFail();
+        $this->getJson("/api/customers/{$customer->id}")
+            ->assertOk()
+            ->assertJsonStructure(['id', 'full_name', 'vehicles', 'repair_orders']);
+
+        $order = RepairOrder::where('status', 'In Progress')->firstOrFail();
+        $this->postJson("/api/repair-orders/{$order->id}/check-in")
+            ->assertOk();
+        $this->assertNotNull($order->fresh()->checked_in_at);
+
+        // Staff cannot modify inventory by default
+        $part = Part::firstOrFail();
+        $this->postJson("/api/parts/{$part->id}/stock-adjustment", [
+            'change' => 2,
+            'reason' => 'Blocked until authorized',
+        ])->assertStatus(403);
+
+        // Admin explicitly authorizes staff inventory via System Settings -> now permitted
+        Sanctum::actingAs($admin);
+        $this->putJson('/api/settings', [
+            'workshop_name' => 'Pitstop Auto Hub',
+            'business_hours' => 'Mon–Sat · 8:00 AM – 5:30 PM',
+            'contact_phone' => '0917-000-0001',
+            'contact_email' => 'support@pitstopautohub.local',
+            'address' => 'Digos City, Davao del Sur',
+            'bay_slot_capacity' => 2,
+            'downpayment_percent' => 50,
+            'default_tax_rate' => 12,
+            'allow_staff_payments' => true,
+            'allow_staff_inventory' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.allow_staff_inventory', true);
+
+        Sanctum::actingAs($staff);
+        $this->postJson("/api/parts/{$part->id}/stock-adjustment", [
+            'change' => 2,
+            'reason' => 'Authorized restock',
+        ])->assertOk();
+
+        // 3. Mechanic Dashboard, Inspection Fields, Data Privacy (no invoice/payment info), and Restrictions
+        Sanctum::actingAs($mechanicUser);
+        $this->getJson('/api/settings')->assertStatus(403);
+        $this->postJson("/api/repair-orders/{$order->id}/check-in")->assertStatus(403);
+        $this->postJson("/api/repair-orders/{$order->id}/check-out")->assertStatus(403);
+
+        $this->getJson('/api/reports/dashboard')
+            ->assertOk()
+            ->assertJsonPath('role_scope', 'mechanic')
+            ->assertJsonPath('sales_total', null)
+            ->assertJsonStructure([
+                'assigned_total',
+                'pending_repairs',
+                'ongoing_repairs',
+                'completed_tasks',
+                'todays_schedule',
+                'priority_tasks',
+                'active_queue',
+            ]);
+
+        $this->getJson('/api/notifications')
+            ->assertOk()
+            ->assertJsonPath('role', 'mechanic');
+
+        // Verify Mechanic never receives invoice/payment info on assigned repair orders
+        $mechShow = $this->getJson("/api/repair-orders/{$order->id}")->assertOk();
+        $this->assertArrayNotHasKey('invoice', $mechShow->json());
+
+        // Mechanic saves vehicle inspection notes & recommended services
+        $this->putJson("/api/repair-orders/{$order->id}", [
+            'status' => 'Quality Check',
+            'diagnosis' => 'Front rotor resurface needed',
+            'vehicle_condition' => 'Brake fluid dark; tires 60% tread',
+            'recommended_services' => 'Brake fluid flush',
+            'notes' => 'Pads replaced and road tested',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'Quality Check')
+            ->assertJsonPath('data.vehicle_condition', 'Brake fluid dark; tires 60% tread')
+            ->assertJsonPath('data.recommended_services', 'Brake fluid flush');
+
+        // Staff checks out completed repair order
+        Sanctum::actingAs($staff);
+        $this->postJson("/api/repair-orders/{$order->id}/check-out")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'Completed');
+        $this->assertNotNull($order->fresh()->checked_out_at);
     }
 }

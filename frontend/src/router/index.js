@@ -1,11 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
+import { getDashboardPathForRole, useAuthStore } from '@/stores/auth'
 import AppShell from '@/layouts/AppShell.vue'
+import AdminDashboardView from '@/views/AdminDashboardView.vue'
 import BookAppointmentView from '@/views/BookAppointmentView.vue'
-import DashboardView from '@/views/DashboardView.vue'
 import LoginView from '@/views/LoginView.vue'
+import MechanicDashboardView from '@/views/MechanicDashboardView.vue'
+import MechanicWorkbenchView from '@/views/MechanicWorkbenchView.vue'
 import ModuleView from '@/views/ModuleView.vue'
 import ReportsView from '@/views/ReportsView.vue'
+import StaffDashboardView from '@/views/StaffDashboardView.vue'
+import SystemSettingsView from '@/views/SystemSettingsView.vue'
 
 const routes = [
   {
@@ -20,57 +24,128 @@ const routes = [
   },
   {
     path: '/login',
-    alias: ['/staff', '/admin'],
+    alias: ['/staff-login', '/admin-login'],
     name: 'login',
     component: LoginView,
-    meta: { guest: true, title: 'Staff Sign In' },
+    meta: { guest: true, title: 'Staff & Admin Login' },
   },
   {
-    path: '/dashboard',
+    path: '/workspace',
     component: AppShell,
     meta: { requiresAuth: true },
     children: [
       {
-        path: '',
+        path: '/dashboard',
         name: 'dashboard',
-        component: DashboardView,
+        component: AdminDashboardView,
         meta: { title: 'Dashboard' },
+      },
+      {
+        path: '/admin/dashboard',
+        name: 'admin-dashboard',
+        component: AdminDashboardView,
+        meta: {
+          title: 'Admin Dashboard',
+          roles: ['admin', 'manager'],
+        },
+      },
+      {
+        path: '/staff/dashboard',
+        name: 'staff-dashboard',
+        component: StaffDashboardView,
+        meta: {
+          title: 'Staff & Reception Dashboard',
+          roles: ['staff', 'service_advisor', 'cashier'],
+        },
+      },
+      {
+        path: '/mechanic/dashboard',
+        name: 'mechanic-dashboard',
+        component: MechanicDashboardView,
+        meta: {
+          title: 'Mechanic Dashboard',
+          roles: ['mechanic'],
+        },
+      },
+      {
+        path: '/mechanic/repairs',
+        name: 'mechanic-repairs',
+        component: MechanicWorkbenchView,
+        meta: {
+          title: 'My Repair Orders & Inspections',
+          roles: ['mechanic'],
+        },
       },
       {
         path: '/employees',
         name: 'employees',
         component: ModuleView,
-        meta: { title: 'Staff & Account Management', key: 'employees' },
+        meta: {
+          title: 'Staff & Mechanic Accounts',
+          key: 'employees',
+          roles: ['admin', 'manager'],
+        },
       },
       {
         path: '/customers',
         name: 'customers',
         component: ModuleView,
-        meta: { title: 'Customer & Vehicle Management', key: 'customers' },
+        meta: {
+          title: 'Customer & Vehicle Management',
+          key: 'customers',
+          roles: ['admin', 'manager', 'service_advisor', 'staff'],
+        },
       },
       {
         path: '/repairs',
         name: 'repairs',
         component: ModuleView,
-        meta: { title: 'Repair & Service Management', key: 'repairs' },
+        meta: {
+          title: 'Appointments & Repair Orders',
+          key: 'repairs',
+          roles: ['admin', 'manager', 'service_advisor', 'staff'],
+        },
       },
       {
         path: '/inventory',
         name: 'inventory',
         component: ModuleView,
-        meta: { title: 'Inventory & Spare Parts Management', key: 'inventory' },
+        meta: {
+          title: 'Inventory & Spare Parts',
+          key: 'inventory',
+          roles: ['admin', 'manager', 'service_advisor', 'staff'],
+          permission: 'can_manage_inventory',
+        },
       },
       {
         path: '/sales',
         name: 'sales',
         component: ModuleView,
-        meta: { title: 'Sales & Payment Management', key: 'sales' },
+        meta: {
+          title: 'Payments & Transactions',
+          key: 'sales',
+          roles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
+          permission: 'can_process_payments',
+        },
       },
       {
         path: '/reports',
         name: 'reports',
         component: ReportsView,
-        meta: { title: 'Reports & Analytics', key: 'reports' },
+        meta: {
+          title: 'Reports & Financial Analytics',
+          key: 'reports',
+          roles: ['admin', 'manager', 'cashier'],
+        },
+      },
+      {
+        path: '/settings',
+        name: 'settings',
+        component: SystemSettingsView,
+        meta: {
+          title: 'System Settings',
+          roles: ['admin', 'manager'],
+        },
       },
     ],
   },
@@ -89,14 +164,38 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
-    return { name: 'login' }
+    return {
+      name: 'login',
+      query: to.fullPath && to.fullPath !== '/dashboard' ? { redirect: to.fullPath } : undefined,
+    }
   }
 
   if (to.meta.guest && auth.isAuthenticated) {
-    return { name: 'dashboard' }
+    return getDashboardPathForRole(auth.user?.role)
+  }
+
+  if (to.path === '/dashboard' && auth.isAuthenticated) {
+    return getDashboardPathForRole(auth.user?.role)
+  }
+
+  // Redirect mechanics navigating to /repairs straight to their dedicated workbench
+  if (to.path === '/repairs' && auth.user?.role === 'mechanic') {
+    return '/mechanic/repairs'
+  }
+
+  if (to.meta.roles && auth.isAuthenticated && !to.meta.roles.includes(auth.user?.role)) {
+    return getDashboardPathForRole(auth.user?.role)
+  }
+
+  if (to.meta.permission && auth.isAuthenticated && !auth.permissions?.[to.meta.permission]) {
+    return getDashboardPathForRole(auth.user?.role)
   }
 
   return true
+})
+
+router.afterEach((to) => {
+  document.title = to.meta?.title ? `${to.meta.title} — Pitstop Auto Hub` : 'Pitstop Auto Hub'
 })
 
 export default router

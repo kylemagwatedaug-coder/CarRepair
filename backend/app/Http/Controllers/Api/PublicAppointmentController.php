@@ -7,6 +7,8 @@ use App\Http\Requests\Api\BookAppointmentRequest;
 use App\Mail\AppointmentBookedMail;
 use App\Models\Customer;
 use App\Models\Employee;
+use App\Models\Invoice;
+use App\Models\Payment;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Vehicle;
@@ -15,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -146,8 +149,10 @@ class PublicAppointmentController extends Controller
         $normalizedPhone = isset($data['phone']) && trim((string) $data['phone']) !== ''
             ? trim((string) $data['phone'])
             : null;
+        $estimatedLaborTotal = round((float) $services->sum('base_price'), 2);
+        $paymentMeta = $this->resolveBookingPaymentPayload($data, $estimatedLaborTotal);
 
-        $order = DB::transaction(function () use ($data, $services, $mechanicId, $appointmentAt, $normalizedPlate, $normalizedEmail, $normalizedPhone) {
+        $order = DB::transaction(function () use ($data, $services, $mechanicId, $appointmentAt, $normalizedPlate, $normalizedEmail, $normalizedPhone, $estimatedLaborTotal, $paymentMeta) {
             $slotCount = RepairOrder::where('appointment_at', $appointmentAt)
                 ->whereNotIn('status', ['Cancelled'])
                 ->lockForUpdate()
@@ -210,8 +215,6 @@ class PublicAppointmentController extends Controller
                 ]);
             }
 
-            $laborTotal = round((float) $services->sum('base_price'), 2);
-
             $order = RepairOrder::create([
                 'customer_id' => $customer->id,
                 'vehicle_id' => $vehicle->id,
@@ -219,7 +222,7 @@ class PublicAppointmentController extends Controller
                 'appointment_at' => $appointmentAt,
                 'status' => 'Pending',
                 'notes' => $data['notes'] ?? null,
-                'labor_total' => $laborTotal,
+                'labor_total' => $estimatedLaborTotal,
                 'parts_total' => 0,
             ]);
 
@@ -232,14 +235,34 @@ class PublicAppointmentController extends Controller
 
             $order->services()->attach($syncData);
 
-            return $order->load(['customer', 'vehicle', 'mechanic', 'services']);
+            $invoice = Invoice::create([
+                'repair_order_id' => $order->id,
+                'issued_at' => now()->toDateString(),
+                'subtotal' => $estimatedLaborTotal,
+                'tax' => 0,
+                'total' => $estimatedLaborTotal,
+                'status' => 'Unpaid',
+            ]);
+
+            Payment::create([
+                'invoice_id' => $invoice->id,
+                'paid_at' => now()->toDateString(),
+                'amount' => $paymentMeta['amount'],
+                'method' => $paymentMeta['method'],
+                'reference_no' => $paymentMeta['reference_no'],
+            ]);
+
+            $invoice->syncPaymentStatus($paymentMeta['amount']);
+
+            return $order->load(['customer', 'vehicle', 'mechanic', 'services', 'invoice.payments.reversal']);
         });
 
         $emailResult = $this->sendBookingReceivedEmail($order);
         $serviceNames = $order->services->pluck('name')->values();
+        $invoice = $order->invoice;
 
         return response()->json([
-            'message' => 'Appointment booked successfully.',
+            'message' => 'Appointment booked and online payment recorded successfully.',
             'data' => [
                 'id' => $order->id,
                 'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
@@ -253,6 +276,18 @@ class PublicAppointmentController extends Controller
                     'plate_no' => $order->vehicle->plate_no,
                     'make' => $order->vehicle->make,
                     'model' => $order->vehicle->model,
+                ],
+                'payment' => [
+                    'option' => $paymentMeta['option'],
+                    'channel' => $paymentMeta['channel'],
+                    'channel_label' => $paymentMeta['channel_label'],
+                    'method' => $paymentMeta['method'],
+                    'reference_no' => $paymentMeta['reference_no'],
+                    'amount_paid' => $invoice ? $invoice->net_paid : $paymentMeta['amount'],
+                    'total_estimate' => $invoice ? (float) $invoice->total : (float) $order->labor_total,
+                    'balance_due' => $invoice ? $invoice->balance_due : 0.0,
+                    'invoice_reference' => $invoice ? 'INV-'.str_pad((string) $invoice->id, 4, '0', STR_PAD_LEFT) : null,
+                    'invoice_status' => $invoice?->status ?? 'Unpaid',
                 ],
             ],
             'email' => $emailResult,
@@ -289,7 +324,7 @@ class PublicAppointmentController extends Controller
 
         return response()->json([
             'message' => 'Appointment cancelled successfully.',
-            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'services'])),
+            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'mechanic', 'services', 'invoice.payments.reversal'])),
         ]);
     }
 
@@ -326,12 +361,27 @@ class PublicAppointmentController extends Controller
                 ]);
             }
 
+            if ($repairOrder->mechanic_id) {
+                $mechanicBusy = RepairOrder::where('appointment_at', $appointmentAt)
+                    ->where('id', '!=', $repairOrder->id)
+                    ->where('mechanic_id', $repairOrder->mechanic_id)
+                    ->whereNotIn('status', ['Cancelled', 'Completed'])
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($mechanicBusy) {
+                    throw ValidationException::withMessages([
+                        'time_slot' => ['Your assigned mechanic is already booked for that schedule. Please choose another slot.'],
+                    ]);
+                }
+            }
+
             $repairOrder->update(['appointment_at' => $appointmentAt]);
         });
 
         return response()->json([
             'message' => 'Appointment rescheduled successfully.',
-            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'mechanic', 'services'])),
+            'data' => $this->formatLookupOrder($repairOrder->fresh(['vehicle', 'mechanic', 'services', 'invoice.payments.reversal'])),
         ]);
     }
 
@@ -351,7 +401,7 @@ class PublicAppointmentController extends Controller
             ? trim((string) $data['phone'])
             : null;
 
-        $orders = RepairOrder::with(['vehicle', 'mechanic', 'services'])
+        $orders = RepairOrder::with(['vehicle', 'mechanic', 'services', 'invoice.payments.reversal'])
             ->whereHas('vehicle', fn ($q) => $q->where('plate_no', $plate))
             ->whereHas('customer', function ($q) use ($email, $phone) {
                 if ($email !== null) {
@@ -371,6 +421,10 @@ class PublicAppointmentController extends Controller
 
     private function formatLookupOrder(RepairOrder $order): array
     {
+        $invoice = $order->invoice;
+        $latestPayment = $invoice?->payments?->first(fn (Payment $p) => $p->reversal === null);
+        $totalEstimate = $invoice ? (float) $invoice->total : round((float) $order->labor_total + (float) $order->parts_total, 2);
+
         return [
             'id' => $order->id,
             'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
@@ -380,6 +434,61 @@ class PublicAppointmentController extends Controller
             'mechanic' => $order->mechanic?->full_name,
             'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
             'notes' => $order->notes,
+            'total_estimate' => $totalEstimate,
+            'amount_paid' => $invoice ? $invoice->net_paid : 0.0,
+            'balance_due' => $invoice ? $invoice->balance_due : $totalEstimate,
+            'invoice_status' => $invoice?->status ?? 'Unpaid',
+            'payment_method' => $latestPayment?->method,
+            'payment_reference' => $latestPayment?->reference_no,
+        ];
+    }
+
+    private function resolveBookingPaymentPayload(array $data, float $laborTotal): array
+    {
+        if ($laborTotal <= 0) {
+            throw ValidationException::withMessages([
+                'service_ids' => ['Selected service must have a valid payable amount.'],
+            ]);
+        }
+
+        $option = ($data['payment_option'] ?? 'downpayment') === 'full' ? 'full' : 'downpayment';
+        $amount = $option === 'full'
+            ? round($laborTotal, 2)
+            : round($laborTotal * 0.5, 2);
+
+        $channel = ($data['payment_channel'] ?? 'card') === 'qr' ? 'qr' : 'card';
+
+        if ($channel === 'card') {
+            $digits = preg_replace('/\D+/', '', (string) ($data['card_number'] ?? '')) ?? '';
+            $last4 = substr($digits, -4);
+            $brand = str_starts_with($digits, '4')
+                ? 'VISA'
+                : (preg_match('/^(5[1-5]|2[2-7])/', $digits) ? 'MC' : (str_starts_with($digits, '3') ? 'AMEX' : 'CARD'));
+            $authCode = strtoupper(Str::random(6));
+
+            return [
+                'option' => $option,
+                'channel' => 'card',
+                'amount' => $amount,
+                'method' => 'Card',
+                'reference_no' => "DEMO-{$brand}-{$last4}-{$authCode}",
+                'channel_label' => "{$brand} •••• {$last4}",
+            ];
+        }
+
+        $wallet = $data['qr_wallet'] ?? 'GCash';
+        $method = $wallet === 'Bank Transfer' ? 'Bank Transfer' : 'GCash';
+        $rawRef = strtoupper(trim((string) ($data['qr_reference_no'] ?? '')));
+        $prefix = $wallet === 'Maya' ? 'QR-MAYA-' : ($wallet === 'Bank Transfer' ? 'QR-BANK-' : 'QR-GCASH-');
+        $referenceNo = str_starts_with($rawRef, 'QR-') ? $rawRef : "{$prefix}{$rawRef}";
+
+        return [
+            'option' => $option,
+            'channel' => 'qr',
+            'amount' => $amount,
+            'method' => $method,
+            'reference_no' => $referenceNo,
+            'channel_label' => "{$wallet} QR ({$rawRef})",
         ];
     }
 
