@@ -6,10 +6,10 @@ import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, formatDate, REPAIR_STATUSES } from '@/config/modules'
 
 const auth = useAuthStore()
-const canViewSales = computed(() =>
-  ['admin', 'manager', 'cashier'].includes(auth.user?.role)
-)
-const activeTab = ref(canViewSales.value ? 'analytics' : 'repairs')
+const canViewSales = computed(() => Boolean(auth.permissions?.can_view_financial_reports))
+const canViewRepairs = computed(() => Boolean(auth.permissions?.can_view_repair_reports))
+const canViewInventory = computed(() => Boolean(auth.permissions?.can_view_inventory_reports))
+const activeTab = ref(canViewSales.value ? 'analytics' : (canViewRepairs.value ? 'repairs' : 'inventory'))
 const loading = ref(false)
 const error = ref('')
 
@@ -107,22 +107,15 @@ async function loadReports() {
   loading.value = true
   error.value = ''
   try {
-    const requests = [
-      api.get('/reports/repairs', { params: { status: statusFilter.value || undefined } }),
-      api.get('/reports/inventory'),
-    ]
+    const [repairsRes, inventoryRes, analyticsRes, salesRes] = await Promise.all([
+      canViewRepairs.value ? api.get('/reports/repairs', { params: { status: statusFilter.value || undefined } }) : Promise.resolve(null),
+      canViewInventory.value ? api.get('/reports/inventory') : Promise.resolve(null),
+      canViewSales.value ? api.get('/reports/analytics', { params: { from: fromDate.value, to: toDate.value } }) : Promise.resolve(null),
+      canViewSales.value ? api.get('/reports/sales', { params: { from: fromDate.value, to: toDate.value } }) : Promise.resolve(null),
+    ])
 
-    if (canViewSales.value) {
-      requests.push(
-        api.get('/reports/analytics', { params: { from: fromDate.value, to: toDate.value } }),
-        api.get('/reports/sales', { params: { from: fromDate.value, to: toDate.value } })
-      )
-    }
-
-    const [repairsRes, inventoryRes, analyticsRes, salesRes] = await Promise.all(requests)
-
-    repairsReport.value = repairsRes.data
-    inventoryReport.value = inventoryRes.data
+    if (repairsRes) repairsReport.value = repairsRes.data
+    if (inventoryRes) inventoryReport.value = inventoryRes.data
     if (analyticsRes) analyticsReport.value = analyticsRes.data
     if (salesRes) salesReport.value = salesRes.data
   } catch (err) {
@@ -188,11 +181,7 @@ onMounted(loadReports)
 
 <template>
   <div class="module-intro">
-    <div>
-      <small>PITSTOP AUTO HUB</small>
-      <h2>Reports & Analytics</h2>
-      <p>Review total sales, repair progress, and low-stock parts.</p>
-    </div>
+    <p class="module-description">Review total sales, repair progress, and low-stock parts.</p>
 
     <button type="button" class="primary" @click="exportCurrentCsv">
       <Download />
@@ -220,6 +209,7 @@ onMounted(loadReports)
       Sales Summary
     </button>
     <button
+      v-if="canViewRepairs"
       type="button"
       class="tab-btn"
       :class="{ active: activeTab === 'repairs' }"
@@ -228,6 +218,7 @@ onMounted(loadReports)
       Repairs Summary
     </button>
     <button
+      v-if="canViewInventory"
       type="button"
       class="tab-btn"
       :class="{ active: activeTab === 'inventory' }"

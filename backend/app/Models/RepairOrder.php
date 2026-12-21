@@ -25,6 +25,10 @@ class RepairOrder extends Model
         'vehicle_id',
         'mechanic_id',
         'appointment_at',
+        'source',
+        'arrived_at',
+        'estimated_completion_at',
+        'walk_in_request_key',
         'confirmed_at',
         'checked_in_at',
         'opened_at',
@@ -39,6 +43,7 @@ class RepairOrder extends Model
         'diagnosis',
         'vehicle_condition',
         'recommended_services',
+        'inspection_checklist',
         'notes',
         'labor_total',
         'parts_total',
@@ -46,6 +51,8 @@ class RepairOrder extends Model
 
     protected $casts = [
         'appointment_at' => 'datetime',
+        'arrived_at' => 'datetime',
+        'estimated_completion_at' => 'datetime',
         'confirmed_at' => 'datetime',
         'checked_in_at' => 'datetime',
         'sms_sent_at' => 'datetime',
@@ -55,6 +62,7 @@ class RepairOrder extends Model
         'checked_out_at' => 'datetime',
         'labor_total' => 'decimal:2',
         'parts_total' => 'decimal:2',
+        'inspection_checklist' => 'array',
     ];
 
     public function customer()
@@ -89,5 +97,10 @@ class RepairOrder extends Model
     public function invoice()
     {
         return $this->hasOne(Invoice::class);
+    }
+
+    public function photos()
+    {
+        return $this->hasMany(RepairPhoto::class);
     }
 }

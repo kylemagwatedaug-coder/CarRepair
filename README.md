@@ -31,3 +31,5 @@ npm install
 npm run dev
 ```
 Open `http://localhost:5173`.
+
+For scheduled customer reminder emails, configure a real mail transport in `backend/.env` (`MAIL_MAILER=smtp` plus the provider host, port, username, password, and encryption settings), then keep Laravel's scheduler running with `php artisan schedule:work` or a system scheduler calling `php artisan schedule:run` every minute. The default `log` mailer records messages locally instead of delivering them.

@@ -29,6 +29,9 @@ const data = ref({
   total_vehicles: 0,
   total_appointments: 0,
   total_walk_ins: 0,
+  today_appointments: 0,
+  today_walk_ins: 0,
+  available_mechanics: 0,
   pending_repairs: 0,
   ongoing_repairs: 0,
   ready_for_pickup: 0,
@@ -50,9 +53,12 @@ const kpiCards = computed(() => [
   { label: 'Registered Vehicles', value: String(data.value.total_vehicles || 0), sub: 'Tracked workshop vehicles', icon: CarFront },
   { label: 'Total Appointments', value: String(data.value.total_appointments || 0), sub: 'Scheduled online bookings', icon: CalendarCheck },
   { label: 'Walk-in Customers', value: String(data.value.total_walk_ins || 0), sub: 'Direct workshop check-ins', icon: UserPlus },
+  { label: "Today's Appointments", value: String(data.value.today_appointments || 0), sub: 'Scheduled arrivals today', icon: CalendarDays },
+  { label: "Today's Walk-ins", value: String(data.value.today_walk_ins || 0), sub: 'Direct arrivals today', icon: UserPlus },
   { label: 'Pending Repair Orders', value: String(data.value.pending_repairs || 0), sub: 'Awaiting confirmation / start', icon: Clock },
   { label: 'Ongoing Repairs', value: String(data.value.ongoing_repairs || 0), sub: 'Active in service bays', icon: Wrench },
   { label: 'Completed Repairs', value: String(data.value.completed_repairs || 0), sub: `${data.value.ready_for_pickup || 0} ready for pickup`, icon: CheckCircle2 },
+  { label: 'Available Mechanics', value: String(data.value.available_mechanics || 0), sub: 'Active mechanics without open work', icon: UserCheck },
   { label: 'Total Revenue', value: formatCurrency(data.value.total_revenue || 0), sub: 'Net collected payments', icon: Wallet },
 ])
 

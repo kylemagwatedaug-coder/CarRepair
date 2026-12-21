@@ -9,29 +9,29 @@ class EmployeePolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->is_active && $user->hasRole('admin', 'manager', 'service_advisor', 'staff');
+        return $user->is_active && ($user->hasPermission('can_manage_users') || $user->hasRole('service_advisor', 'staff'));
     }
 
     public function view(User $user, Employee $employee): bool
     {
         return $user->is_active && (
-            $user->hasRole('admin', 'manager', 'service_advisor', 'staff')
+            $user->hasPermission('can_manage_users') || $user->hasRole('service_advisor', 'staff')
             || (int) $employee->user_id === (int) $user->id
         );
     }
 
     public function create(User $user): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasPermission('can_manage_users');
     }
 
     public function update(User $user, Employee $employee): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasPermission('can_manage_users');
     }
 
     public function delete(User $user, Employee $employee): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasPermission('can_manage_users');
     }
 }

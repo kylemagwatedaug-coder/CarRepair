@@ -30,19 +30,11 @@ class SupplierPolicy
 
     public function delete(User $user, Supplier $supplier): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasRole('admin', 'manager') && $user->hasPermission('can_manage_inventory');
     }
 
     private function canAccessSuppliers(User $user): bool
     {
-        if ($user->hasRole('admin', 'manager')) {
-            return true;
-        }
-
-        if ($user->hasRole('staff', 'service_advisor')) {
-            return WorkshopSetting::getBool('allow_staff_inventory', false);
-        }
-
-        return false;
+        return $user->hasPermission('can_manage_inventory');
     }
 }

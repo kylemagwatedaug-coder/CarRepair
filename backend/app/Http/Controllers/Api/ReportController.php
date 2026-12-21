@@ -29,7 +29,7 @@ class ReportController extends Controller
             return $this->mechanicDashboard($user->id);
         }
 
-        if (in_array($role, ['admin', 'manager'], true)) {
+        if (in_array($role, ['admin', 'manager'], true) && $user->hasPermission('can_view_financial_reports')) {
             return $this->adminDashboard();
         }
 
@@ -44,12 +44,15 @@ class ReportController extends Controller
 
         $totalCustomers = Customer::count();
         $totalVehicles = Vehicle::count();
-        $totalAppointments = RepairOrder::whereNotNull('appointment_at')
+        $today = now()->toDateString();
+        $totalAppointments = RepairOrder::where('source', 'Booking')
             ->where('status', '!=', 'Cancelled')
             ->count();
-        $totalWalkIns = RepairOrder::whereNull('appointment_at')
+        $totalWalkIns = RepairOrder::where('source', 'Walk-in')
             ->where('status', '!=', 'Cancelled')
             ->count();
+        $todayAppointments = RepairOrder::where('source', 'Booking')->whereDate('appointment_at', $today)->where('status', '!=', 'Cancelled')->count();
+        $todayWalkIns = RepairOrder::where('source', 'Walk-in')->whereDate('arrived_at', $today)->where('status', '!=', 'Cancelled')->count();
         $pendingRepairs = RepairOrder::whereIn('status', ['Pending', 'Confirmed'])->count();
         $ongoingRepairs = RepairOrder::whereIn('status', [
             'Diagnosing',
@@ -121,6 +124,7 @@ class ReportController extends Controller
                 ];
             })
             ->values();
+        $availableMechanics = $staffAvailability->filter(fn ($employee) => stripos($employee['position'], 'mechanic') !== false && $employee['availability'] === 'Available')->count();
 
         $recentOrders = RepairOrder::with(['customer:id,full_name,phone,email', 'vehicle:id,plate_no,make,model', 'mechanic:id,full_name,position', 'services:id,name'])
             ->latest('id')
@@ -141,6 +145,9 @@ class ReportController extends Controller
             'total_vehicles' => $totalVehicles,
             'total_appointments' => $totalAppointments,
             'total_walk_ins' => $totalWalkIns,
+            'today_appointments' => $todayAppointments,
+            'today_walk_ins' => $todayWalkIns,
+            'available_mechanics' => $availableMechanics,
             'pending_repairs' => $pendingRepairs,
             'ongoing_repairs' => $ongoingRepairs,
             'ready_for_pickup' => $readyForPickup,
@@ -155,7 +162,7 @@ class ReportController extends Controller
     private function staffDashboard(string $role): JsonResponse
     {
         $today = now()->toDateString();
-        $canViewSales = $role === 'cashier';
+        $canViewSales = WorkshopSetting::permissionsForRole($role)['can_view_financial_reports'] ?? false;
 
         $salesTotal = null;
         if ($canViewSales) {
@@ -165,13 +172,14 @@ class ReportController extends Controller
         }
 
         $todaysAppointments = RepairOrder::with(['customer:id,full_name,phone,email', 'vehicle:id,plate_no,make,model', 'mechanic:id,full_name,position', 'services:id,name', 'invoice'])
+            ->where('source', 'Booking')
             ->whereDate('appointment_at', $today)
             ->where('status', '!=', 'Cancelled')
             ->orderBy('appointment_at')
             ->get();
 
-        $todaysWalkInsCount = RepairOrder::whereNull('appointment_at')
-            ->whereDate('created_at', $today)
+        $todaysWalkInsCount = RepairOrder::where('source', 'Walk-in')
+            ->whereDate('arrived_at', $today)
             ->where('status', '!=', 'Cancelled')
             ->count();
 
@@ -207,6 +215,8 @@ class ReportController extends Controller
         return response()->json([
             'role_scope' => 'staff',
             'customers' => Customer::count(),
+            'total_customers' => Customer::count(),
+            'total_vehicles' => Vehicle::count(),
             'open_repairs' => $activeRepairsCount,
             'completed_repairs' => RepairOrder::where('status', 'Completed')->count(),
             'sales_total' => $salesTotal,
@@ -215,6 +225,7 @@ class ReportController extends Controller
             // Staff / Receptionist focused metrics
             'todays_appointments_count' => $todaysAppointments->count(),
             'todays_walk_ins_count' => $todaysWalkInsCount,
+            'available_mechanics' => Employee::where('status', 'Active')->whereRaw('lower(position) like ?', ['%mechanic%'])->whereDoesntHave('repairOrders', fn ($q) => $q->whereIn('status', ['Diagnosing', 'Waiting Approval', 'In Progress', 'Quality Check']))->count(),
             'pending_requests_count' => $pendingRequestsCount,
             'active_repairs_count' => $activeRepairsCount,
             'vehicles_in_shop_count' => $vehiclesInShopCount,

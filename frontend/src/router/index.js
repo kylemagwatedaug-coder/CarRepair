@@ -83,7 +83,7 @@ const routes = [
         meta: {
           title: 'Staff & Mechanic Accounts',
           key: 'employees',
-          roles: ['admin', 'manager'],
+          permission: 'can_manage_users',
         },
       },
       {
@@ -93,7 +93,7 @@ const routes = [
         meta: {
           title: 'Customer & Vehicle Management',
           key: 'customers',
-          roles: ['admin', 'manager', 'service_advisor', 'staff'],
+          permission: 'can_view_customers',
         },
       },
       {
@@ -103,7 +103,7 @@ const routes = [
         meta: {
           title: 'Appointments & Repair Orders',
           key: 'repairs',
-          roles: ['admin', 'manager', 'service_advisor', 'staff'],
+          permission: 'can_manage_repairs',
         },
       },
       {
@@ -113,7 +113,6 @@ const routes = [
         meta: {
           title: 'Inventory & Spare Parts',
           key: 'inventory',
-          roles: ['admin', 'manager', 'service_advisor', 'staff'],
           permission: 'can_manage_inventory',
         },
       },
@@ -124,7 +123,6 @@ const routes = [
         meta: {
           title: 'Payments & Transactions',
           key: 'sales',
-          roles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
           permission: 'can_process_payments',
         },
       },
@@ -135,7 +133,7 @@ const routes = [
         meta: {
           title: 'Reports & Financial Analytics',
           key: 'reports',
-          roles: ['admin', 'manager', 'cashier'],
+          anyPermissions: ['can_view_financial_reports', 'can_view_repair_reports', 'can_view_inventory_reports'],
         },
       },
       {
@@ -144,7 +142,7 @@ const routes = [
         component: SystemSettingsView,
         meta: {
           title: 'System Settings',
-          roles: ['admin', 'manager'],
+          permission: 'can_manage_settings',
         },
       },
     ],
@@ -188,6 +186,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.permission && auth.isAuthenticated && !auth.permissions?.[to.meta.permission]) {
+    return getDashboardPathForRole(auth.user?.role)
+  }
+
+  if (to.meta.anyPermissions && auth.isAuthenticated && !to.meta.anyPermissions.some((permission) => auth.permissions?.[permission])) {
     return getDashboardPathForRole(auth.user?.role)
   }
 

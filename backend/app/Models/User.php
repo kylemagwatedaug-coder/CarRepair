@@ -60,4 +60,9 @@ class User extends Authenticatable
     {
         return in_array($this->role, $roles, true);
     }
+
+    public function hasPermission(string $permission): bool
+    {
+        return $this->is_active && (bool) (WorkshopSetting::permissionsForRole($this->role)[$permission] ?? false);
+    }
 }

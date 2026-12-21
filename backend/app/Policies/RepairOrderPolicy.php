@@ -9,7 +9,7 @@ class RepairOrderPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->is_active;
+        return $user->is_active && ($user->hasRole('mechanic') || $user->hasPermission('can_manage_repairs'));
     }
 
     public function view(User $user, RepairOrder $repairOrder): bool
@@ -22,12 +22,12 @@ class RepairOrderPolicy
             return $this->isAssignedToMechanic($user, $repairOrder);
         }
 
-        return true;
+        return $user->hasPermission('can_manage_repairs');
     }
 
     public function create(User $user): bool
     {
-        return $user->hasRole('admin', 'manager', 'service_advisor', 'staff');
+        return $user->hasPermission('can_manage_repairs');
     }
 
     public function update(User $user, RepairOrder $repairOrder): bool
@@ -36,7 +36,7 @@ class RepairOrderPolicy
             return $this->isAssignedToMechanic($user, $repairOrder);
         }
 
-        return $user->hasRole('admin', 'manager', 'service_advisor', 'staff');
+        return $user->hasPermission('can_manage_repairs');
     }
 
     public function updateStatus(User $user, RepairOrder $repairOrder): bool
@@ -45,7 +45,7 @@ class RepairOrderPolicy
             return $this->isAssignedToMechanic($user, $repairOrder);
         }
 
-        return $user->hasRole('admin', 'manager', 'service_advisor', 'staff');
+        return $user->hasPermission('can_manage_repairs');
     }
 
     public function confirm(User $user, RepairOrder $repairOrder): bool
@@ -55,7 +55,7 @@ class RepairOrderPolicy
 
     public function delete(User $user, RepairOrder $repairOrder): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasPermission('can_manage_repairs') && $user->hasRole('admin', 'manager');
     }
 
     private function isAssignedToMechanic(User $user, RepairOrder $repairOrder): bool

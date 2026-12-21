@@ -18,6 +18,13 @@ Base URL: `http://127.0.0.1:8000/api` (or `/api` via Vite dev proxy)
 ## Protected Endpoints (`Authorization: Bearer <token>`)
 - `POST /logout`
 - `GET /me`
+- `GET|PUT /settings` (workshop preferences and per-role permission matrix; admin/manager permission required)
+- `GET /audit-logs` (admin/manager only; paginated successful change activity)
+- `GET /backups/download`, `POST /backups/restore` (admin only; JSON snapshot upload requires `confirmation: "RESTORE"` and replaces application records)
+- `GET|POST /appointment-waitlist`, `PUT|PATCH /appointment-waitlist/{appointmentWaitlist}` (staff, advisor, manager, admin)
+- `GET|POST /parts-requests`, `PUT|PATCH /parts-requests/{partsRequest}` (mechanics request; staff/advisors/managers review and issue stock on approval)
+- `POST /repair-orders/{repairOrder}/work/start`, `POST /repair-orders/{repairOrder}/work/stop`, `GET /repair-orders/{repairOrder}/work/sessions`
+- `GET|POST /repair-orders/{repairOrder}/photos`, `GET /repair-photos/{repairPhoto}` (authenticated private image access)
 - `GET|POST /users`, `GET|PUT|PATCH|DELETE /users/{user}` (admin/manager only)
 - `GET|POST /employees`, `GET|PUT|PATCH|DELETE /employees/{employee}`
 - `GET|POST /customers`, `GET|PUT|PATCH|DELETE /customers/{customer}`
@@ -33,6 +40,11 @@ Base URL: `http://127.0.0.1:8000/api` (or `/api` via Vite dev proxy)
 - `GET|POST /payments`, `GET /payments/{payment}` (payments are immutable; `PUT`/`PATCH`/`DELETE` return `409`)
 - `POST /payments/{payment}/reverse` with `{ "reason": "..." }` (audited reversal)
 - `GET /reports/dashboard`, `GET /reports/sales`, `GET /reports/repairs`, `GET /reports/inventory`
+- `POST /repair-orders/walk-in` (authorized repair staff) creates or reuses a customer and vehicle, records a `Walk-in` repair order with inspection, selected services, optional mechanic, and estimated completion. Send a UUID `request_key` so retries return the same repair order.
+
+## Scheduled Jobs
+- `workshop:send-customer-reminders` emails customers about appointments scheduled for the next day, vehicles ready for pickup, and unpaid invoices at least seven days old. Run Laravel's scheduler for the daily 8:00 AM schedule.
+- Backup downloads include customer, vehicle, repair, stock, invoice, payment, settings, and workflow records. Store downloaded files securely.
 
 ## Response Conventions
 - Paginated index responses return Laravel paginator JSON (`data`, `current_page`, `last_page`, `per_page`, `total`).

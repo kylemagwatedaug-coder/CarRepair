@@ -12,6 +12,7 @@ import {
   Plus,
   Trash2,
   Save,
+  Timer,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { REPAIR_STATUSES } from '@/config/modules'
@@ -41,6 +42,19 @@ const inspectionForm = reactive({
 // Parts request state
 const selectedParts = ref([])
 const addPartId = ref('')
+const workSession = ref(null)
+const partRequests = ref([])
+const requestQuantities = ref({})
+const inspectionChecklist = ref([
+  { item: 'Brakes', status: 'Not Checked', note: '' },
+  { item: 'Tires and wheels', status: 'Not Checked', note: '' },
+  { item: 'Lights and signals', status: 'Not Checked', note: '' },
+  { item: 'Battery and charging', status: 'Not Checked', note: '' },
+  { item: 'Fluids and leaks', status: 'Not Checked', note: '' },
+])
+const repairPhotos = ref([])
+const photoFile = ref(null)
+const photoCaption = ref('')
 
 const activeOrders = computed(() =>
   allOrders.value.filter((o) => !['Completed', 'Cancelled'].includes(o.status))
@@ -73,6 +87,8 @@ function selectOrder(order) {
   inspectionForm.vehicle_condition = order.vehicle_condition || ''
   inspectionForm.recommended_services = order.recommended_services || ''
   inspectionForm.notes = order.notes || ''
+  if (Array.isArray(order.inspection_checklist) && order.inspection_checklist.length) inspectionChecklist.value = order.inspection_checklist.map((item) => ({ ...item }))
+  api.get(`/repair-orders/${order.id}/photos`).then(({ data }) => { repairPhotos.value = data.data || [] }).catch(() => { repairPhotos.value = [] })
   selectedParts.value = (order.parts || []).map((p) => ({
     part_id: p.id,
     name: p.name,
@@ -92,6 +108,8 @@ async function loadWorkbench() {
     ])
     allOrders.value = ordersRes.data.data || []
     catalogParts.value = partsRes.data.data || []
+    const requestsRes = await api.get('/parts-requests', { params: { per_page: 50 } })
+    partRequests.value = requestsRes.data.data || []
 
     const queryOrderId = Number(route.query.order || 0)
     const target =
@@ -100,7 +118,11 @@ async function loadWorkbench() {
       activeOrders.value[0] ||
       allOrders.value[0] ||
       null
-    if (target) selectOrder(target)
+    if (target) {
+      selectOrder(target)
+      const sessions = await api.get(`/repair-orders/${target.id}/work/sessions`)
+      workSession.value = (sessions.data.data || []).find((session) => !session.ended_at) || null
+    }
   } catch (err) {
     error.value = formatApiError(err, 'Unable to load assigned repair orders.')
   } finally {
@@ -134,6 +156,7 @@ async function saveInspection() {
       diagnosis: inspectionForm.diagnosis.trim() || null,
       vehicle_condition: inspectionForm.vehicle_condition.trim() || null,
       recommended_services: inspectionForm.recommended_services.trim() || null,
+      inspection_checklist: inspectionChecklist.value,
       notes: inspectionForm.notes.trim() || null,
     })
     notice.value = `Inspection results and repair notes saved for RO-${String(selectedOrder.value.id).padStart(4, '0')}.`
@@ -164,26 +187,73 @@ function addPartToOrder() {
   addPartId.value = ''
 }
 
+async function uploadRepairPhoto() {
+  if (!selectedOrder.value || !photoFile.value) return
+  const body = new FormData()
+  body.append('photo', photoFile.value)
+  body.append('caption', photoCaption.value.trim())
+  saving.value = true
+  try {
+    await api.post(`/repair-orders/${selectedOrder.value.id}/photos`, body, { headers: { 'Content-Type': 'multipart/form-data' } })
+    photoFile.value = null
+    photoCaption.value = ''
+    const { data } = await api.get(`/repair-orders/${selectedOrder.value.id}/photos`)
+    repairPhotos.value = data.data || []
+    notice.value = 'Repair photo uploaded.'
+  } catch (err) {
+    error.value = formatApiError(err, 'Unable to upload repair photo.')
+  } finally {
+    saving.value = false
+  }
+}
+
 function removePartAt(idx) {
   selectedParts.value.splice(idx, 1)
 }
 
 async function saveRequestedParts() {
   if (!selectedOrder.value) return
+  const pending = selectedParts.value.filter((p) => Number(requestQuantities.value[p.part_id] || 0) > 0)
+  if (!pending.length) {
+    error.value = 'Enter a quantity for at least one part.'
+    return
+  }
   saving.value = true
   error.value = ''
   notice.value = ''
   try {
-    await api.put(`/repair-orders/${selectedOrder.value.id}`, {
-      parts: selectedParts.value.map((p) => ({
-        part_id: p.part_id,
-        quantity: Number(p.quantity),
-      })),
-    })
-    notice.value = `Spare parts updated for RO-${String(selectedOrder.value.id).padStart(4, '0')}.`
+    for (const item of pending) {
+      await api.post('/parts-requests', {
+        repair_order_id: selectedOrder.value.id,
+        part_id: item.part_id,
+        quantity: Number(requestQuantities.value[item.part_id]),
+      })
+    }
+    requestQuantities.value = {}
+    notice.value = `Parts request submitted for RO-${String(selectedOrder.value.id).padStart(4, '0')}.`
     await loadWorkbench()
   } catch (err) {
     error.value = formatApiError(err, 'Unable to request or update spare parts.')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function toggleWorkTimer(order) {
+  saving.value = true
+  error.value = ''
+  try {
+    if (workSession.value?.repair_order_id === order.id) {
+      await api.post(`/repair-orders/${order.id}/work/stop`)
+      workSession.value = null
+      notice.value = 'Work timer stopped.'
+    } else {
+      const { data } = await api.post(`/repair-orders/${order.id}/work/start`)
+      workSession.value = data.data
+      notice.value = 'Work timer started.'
+    }
+  } catch (err) {
+    error.value = formatApiError(err, 'Unable to update work timer.')
   } finally {
     saving.value = false
   }
@@ -210,11 +280,7 @@ onMounted(loadWorkbench)
 
 <template>
   <div class="module-intro">
-    <div>
-      <small>PITSTOP AUTO HUB · MECHANIC WORKBENCH</small>
-      <h2>My Assigned Repairs &amp; Inspections</h2>
-      <p>Inspect vehicles, update repair progress, request spare parts, and review your completed work history.</p>
-    </div>
+    <p class="module-description">Inspect vehicles, update repair progress, request spare parts, and review your completed work history.</p>
   </div>
 
   <div class="tabs">
@@ -288,6 +354,15 @@ onMounted(loadWorkbench)
                   @click="updateStatus(order, 'In Progress')"
                 >
                   <Play class="w-3.5 h-3.5" /> Start Repair
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :disabled="saving"
+                  @click="toggleWorkTimer(order)"
+                >
+                  <Timer class="w-3.5 h-3.5" />
+                  {{ workSession?.repair_order_id === order.id ? 'Stop Timer' : 'Start Timer' }}
                 </button>
                 <button type="button" class="icon-btn" @click="switchTab('inspection', order)">
                   <ClipboardCheck class="w-3.5 h-3.5" /> Inspect
@@ -378,6 +453,15 @@ onMounted(loadWorkbench)
         />
       </div>
 
+      <div class="rounded-xl border border-slate-200 p-3 space-y-2">
+        <h4 class="m-0 text-xs font-extrabold">Inspection checklist</h4>
+        <div v-for="item in inspectionChecklist" :key="item.item" class="grid grid-cols-1 sm:grid-cols-[1fr_130px_1.2fr] gap-2 items-center">
+          <span class="text-xs font-semibold">{{ item.item }}</span>
+          <select v-model="item.status" class="outline"><option>Not Checked</option><option>Pass</option><option>Attention</option><option>Fail</option></select>
+          <input v-model="item.note" class="outline" :aria-label="`${item.item} note`" placeholder="Optional note" />
+        </div>
+      </div>
+
       <div class="field">
         <label for="mech-diagnosis">Initial Inspection Results &amp; Diagnosis</label>
         <textarea
@@ -418,6 +502,18 @@ onMounted(loadWorkbench)
           <Save class="w-4 h-4" /> {{ saving ? 'Saving...' : 'Save Inspection & Notes' }}
         </button>
       </div>
+      <div class="border-t border-slate-100 pt-3 space-y-2">
+        <h4 class="m-0 text-xs font-extrabold">Repair photos</h4>
+        <div class="flex flex-wrap gap-2 items-center">
+          <input type="file" accept="image/*" @change="photoFile = $event.target.files?.[0] || null" />
+          <input v-model="photoCaption" type="text" maxlength="255" placeholder="Short note for the customer (optional)" aria-label="Photo note for customer" />
+          <button type="button" class="outline" :disabled="!photoFile || saving" @click="uploadRepairPhoto">Upload photo</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a v-for="photo in repairPhotos" :key="photo.id" :href="photo.url" target="_blank" class="text-xs text-blue-700 underline">{{ photo.caption || 'View inspection photo' }}</a>
+          <span v-if="!repairPhotos.length" class="text-xs text-slate-500">No photos uploaded.</span>
+        </div>
+      </div>
     </form>
   </div>
 
@@ -425,8 +521,8 @@ onMounted(loadWorkbench)
   <article v-else-if="activeTab === 'parts'" class="panel p-5 space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
       <div>
-        <h3 class="m-0 text-sm font-extrabold">Request &amp; Attach Spare Parts</h3>
-        <small class="text-slate-500">Select an assigned repair order and attach needed spare parts from workshop stock.</small>
+        <h3 class="m-0 text-sm font-extrabold">Request Spare Parts</h3>
+        <small class="text-slate-500">Requests go to the staff or manager for review before parts are issued.</small>
       </div>
       <select
         v-model="selectedOrderId"
@@ -464,23 +560,18 @@ onMounted(loadWorkbench)
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(item, idx) in selectedParts" :key="item.part_id">
+            <tr v-for="item in catalogParts" :key="item.id">
               <td>
                 <b>{{ item.name }}</b>
                 <small>{{ item.sku }}</small>
               </td>
               <td>{{ item.stock_qty }}</td>
               <td>
-                <input v-model.number="item.quantity" type="number" min="1" class="mini-input" />
-              </td>
-              <td>
-                <button type="button" class="icon-btn danger" @click="removePartAt(idx)">
-                  <Trash2 class="w-3.5 h-3.5" />
-                </button>
+                <input v-model.number="requestQuantities[item.id]" type="number" min="0" :max="item.stock_qty" class="mini-input" />
               </td>
             </tr>
-            <tr v-if="!selectedParts.length">
-              <td colspan="4" class="empty">No spare parts attached to this repair order yet.</td>
+            <tr v-if="!catalogParts.length">
+              <td colspan="3" class="empty">No parts are available.</td>
             </tr>
           </tbody>
         </table>
@@ -488,8 +579,15 @@ onMounted(loadWorkbench)
 
       <div class="flex justify-end">
         <button type="button" class="primary" :disabled="saving" @click="saveRequestedParts">
-          <Wrench class="w-4 h-4" /> {{ saving ? 'Updating...' : 'Save Spare Parts Used' }}
+          <Package class="w-4 h-4" /> {{ saving ? 'Submitting...' : 'Submit Parts Request' }}
         </button>
+      </div>
+      <div class="border-t border-slate-100 pt-3">
+        <h4 class="text-xs font-extrabold">My requests</h4>
+        <p v-for="request in partRequests.filter((r) => r.repair_order_id === selectedOrder.id)" :key="request.id" class="text-xs text-slate-600">
+          {{ request.part?.name }} × {{ request.quantity }} · {{ request.status }}
+        </p>
+        <p v-if="!partRequests.some((r) => r.repair_order_id === selectedOrder.id)" class="text-xs text-slate-500">No requests yet.</p>
       </div>
     </template>
   </article>

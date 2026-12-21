@@ -26,6 +26,9 @@ import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, moduleDefinitions, PAYMENT_METHODS, REPAIR_STATUSES } from '@/config/modules'
 import RepairOrderItemsModal from '@/components/RepairOrderItemsModal.vue'
 import InvoiceReceiptModal from '@/components/InvoiceReceiptModal.vue'
+import WalkInRegistrationModal from '@/components/WalkInRegistrationModal.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import { notify } from '@/services/toast'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -51,6 +54,7 @@ const salesSummary = ref(null)
 
 // Create / Edit modal state
 const modalOpen = ref(false)
+const walkInModalOpen = ref(false)
 const modalTabOverride = ref(null)
 const modalTab = computed(() => modalTabOverride.value || activeTab.value)
 const editingId = ref(null)
@@ -74,6 +78,7 @@ const confirmPaymentAmount = ref('')
 const confirmPaymentMethod = ref('Cash')
 const confirmPaymentRef = ref('')
 const confirmNotice = ref(null)
+const deleteConfirmRow = ref(null)
 
 const canCollectConfirmPayment = computed(() =>
   ['admin', 'manager', 'cashier', 'service_advisor'].includes(auth.user?.role)
@@ -590,6 +595,7 @@ async function saveRecord() {
       await api.post(baseEndpoint, payload)
     }
     closeFormModal()
+    if (!wasQuickPay) notify(`${targetTab.label} ${editingId.value ? 'updated' : 'created'} successfully.`, 'success')
     if (wasQuickPay) {
       confirmNotice.value = {
         type: 'success',
@@ -599,6 +605,7 @@ async function saveRecord() {
     await fetchRecords(pagination.value.current_page)
   } catch (err) {
     formError.value = formatApiError(err, 'Unable to save record.')
+    notify(formError.value, 'error')
     fieldErrors.value = err?.response?.data?.errors || {}
   } finally {
     saving.value = false
@@ -606,14 +613,22 @@ async function saveRecord() {
 }
 
 async function deleteRecord(row) {
-  if (!window.confirm('Are you sure you want to delete this record?')) return
+  deleteConfirmRow.value = row
+}
+
+async function confirmDeleteRecord() {
+  const row = deleteConfirmRow.value
+  if (!row) return
   error.value = ''
   try {
     const baseEndpoint = activeTab.value.endpoint.split('?')[0]
     await api.delete(`${baseEndpoint}/${row.id}`)
+    deleteConfirmRow.value = null
+    notify(`${activeTab.value.label} record deleted.`, 'success')
     await fetchRecords(pagination.value.current_page)
   } catch (err) {
     error.value = formatApiError(err, 'Unable to delete record.')
+    notify(error.value, 'error')
   }
 }
 
@@ -868,17 +883,24 @@ watch(
 </script>
 
 <template>
+  <WalkInRegistrationModal v-if="walkInModalOpen" @close="walkInModalOpen = false" @created="fetchRecords(1)" />
+  <ConfirmDialog
+    :open="!!deleteConfirmRow"
+    title="Delete this record?"
+    message="This will remove the selected record from the workshop system. This action cannot be undone."
+    :detail="deleteConfirmRow ? `${activeTab.label} · Record #${deleteConfirmRow.id}` : ''"
+    confirm-label="Delete record"
+    danger
+    @cancel="deleteConfirmRow = null"
+    @confirm="confirmDeleteRecord"
+  />
   <div class="module-intro">
-    <div>
-      <small>PITSTOP AUTO HUB</small>
-      <h2>{{ route.meta.title }}</h2>
-      <p>{{ moduleDef.desc }}</p>
-    </div>
+    <p class="module-description">{{ moduleDef.desc }}</p>
 
-    <button v-if="canCreate" type="button" class="primary" @click="openCreateModal">
-      <Plus />
-      {{ activeTab.createLabel }}
-    </button>
+    <div class="flex flex-wrap gap-2">
+      <button v-if="route.meta.key === 'repairs' && canCreate" type="button" class="primary" @click="walkInModalOpen = true">Register Walk-in Customer</button>
+      <button v-if="canCreate" type="button" class="primary" @click="openCreateModal"><Plus />{{ activeTab.createLabel }}</button>
+    </div>
   </div>
 
   <div v-if="route.meta.key === 'sales' && salesSummary" class="stats mb-4">
@@ -960,7 +982,10 @@ watch(
     <div class="toolbar">
       <div>
         <h3>{{ activeTab.label }}</h3>
-        <small>{{ pagination.total }} total records</small>
+        <small class="record-count">
+          <span v-if="loading" class="loading-spinner" aria-hidden="true"></span>
+          {{ loading ? 'Loading records…' : `${pagination.total} total records` }}
+        </small>
       </div>
 
       <div class="tools">

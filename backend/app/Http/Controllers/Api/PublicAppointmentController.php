@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -401,7 +402,7 @@ class PublicAppointmentController extends Controller
             ? trim((string) $data['phone'])
             : null;
 
-        $orders = RepairOrder::with(['vehicle', 'mechanic', 'services', 'invoice.payments.reversal'])
+        $orders = RepairOrder::with(['vehicle', 'mechanic', 'services', 'invoice.payments.reversal', 'photos'])
             ->whereHas('vehicle', fn ($q) => $q->where('plate_no', $plate))
             ->whereHas('customer', function ($q) use ($email, $phone) {
                 if ($email !== null) {
@@ -410,8 +411,7 @@ class PublicAppointmentController extends Controller
                     $q->where('phone', $phone);
                 }
             })
-            ->whereNotNull('appointment_at')
-            ->latest('appointment_at')
+            ->orderByRaw('COALESCE(appointment_at, arrived_at, created_at) DESC')
             ->limit(10)
             ->get()
             ->map(fn (RepairOrder $order) => $this->formatLookupOrder($order));
@@ -428,8 +428,10 @@ class PublicAppointmentController extends Controller
         return [
             'id' => $order->id,
             'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
+            'source' => $order->source ?: 'Booking',
             'status' => $order->status,
             'appointment_at' => $order->appointment_at?->toIso8601String(),
+            'arrived_at' => $order->arrived_at?->toIso8601String(),
             'service' => $order->services->pluck('name')->implode(', ') ?: 'General Service',
             'mechanic' => $order->mechanic?->full_name,
             'vehicle' => $order->vehicle ? "{$order->vehicle->make} {$order->vehicle->model} ({$order->vehicle->plate_no})" : '—',
@@ -440,6 +442,12 @@ class PublicAppointmentController extends Controller
             'invoice_status' => $invoice?->status ?? 'Unpaid',
             'payment_method' => $latestPayment?->method,
             'payment_reference' => $latestPayment?->reference_no,
+            'photos' => $order->photos->map(fn ($photo) => [
+                'id' => $photo->id,
+                'caption' => $photo->caption,
+                'created_at' => $photo->created_at,
+                'url' => URL::temporarySignedRoute('public.repair-photos.show', now()->addMinutes(30), ['repairPhoto' => $photo->id]),
+            ])->values(),
         ];
     }
 

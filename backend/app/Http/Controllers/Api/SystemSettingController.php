@@ -18,7 +18,12 @@ class SystemSettingController extends Controller
 
     public function update(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $permissionKeys = [
+            'can_manage_users', 'can_manage_settings', 'can_manage_services', 'can_view_customers', 'can_manage_customers',
+            'can_manage_repairs', 'can_approve_parts_requests', 'can_view_repair_reports', 'can_manage_inventory', 'can_view_inventory_reports', 'can_process_payments', 'can_view_financial_reports',
+        ];
+        $permissionRoles = ['manager', 'service_advisor', 'cashier', 'mechanic', 'staff'];
+        $rules = [
             'workshop_name' => ['required', 'string', 'max:120'],
             'business_hours' => ['required', 'string', 'max:120'],
             'contact_phone' => ['nullable', 'string', 'max:40'],
@@ -29,10 +34,27 @@ class SystemSettingController extends Controller
             'default_tax_rate' => ['required', 'numeric', 'min:0', 'max:50'],
             'allow_staff_payments' => ['required', 'boolean'],
             'allow_staff_inventory' => ['required', 'boolean'],
-        ]);
+            'role_permissions' => ['sometimes', 'array:'.implode(',', $permissionRoles)],
+        ];
+        foreach ($permissionRoles as $role) {
+            $rules["role_permissions.{$role}"] = ['sometimes', 'array:'.implode(',', $permissionKeys)];
+            foreach ($permissionKeys as $permission) {
+                $rules["role_permissions.{$role}.{$permission}"] = ['sometimes', 'boolean'];
+            }
+        }
+        $validated = $request->validate($rules);
+
+        if (isset($validated['role_permissions'])) {
+            $validated['role_permissions'] = array_replace_recursive(
+                WorkshopSetting::allWithDefaults()['role_permissions'],
+                $validated['role_permissions']
+            );
+        }
 
         foreach ($validated as $key => $value) {
-            $stored = is_bool($value) ? ($value ? '1' : '0') : (string) ($value ?? '');
+            $stored = $key === 'role_permissions'
+                ? json_encode($value, JSON_THROW_ON_ERROR)
+                : (is_bool($value) ? ($value ? '1' : '0') : (string) ($value ?? ''));
             WorkshopSetting::updateOrCreate(['key' => $key], ['value' => $stored]);
         }
 

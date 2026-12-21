@@ -35,48 +35,30 @@ const role = computed(() => auth.user?.role || 'staff')
 const dashboardPath = computed(() => getDashboardPathForRole(role.value))
 
 const visibleNav = computed(() => {
+  const items = []
   if (['admin', 'manager'].includes(role.value)) {
-    return [
-      { label: 'Admin Dashboard', to: '/admin/dashboard', icon: LayoutDashboard },
-      { label: 'Customers & Vehicles', to: '/customers', icon: CarFront },
-      { label: 'Appointments & Repairs', to: '/repairs', icon: ClipboardList },
-      { label: 'Staff & Mechanics', to: '/employees', icon: Users },
-      { label: 'Inventory & Spare Parts', to: '/inventory', icon: Package },
-      { label: 'Payments & Transactions', to: '/sales', icon: Wallet },
-      { label: 'Reports & Analytics', to: '/reports', icon: ChartNoAxesCombined },
-      { label: 'System Settings', to: '/settings', icon: Settings },
-    ]
+    items.push({ label: 'Admin Dashboard', to: '/admin/dashboard', icon: LayoutDashboard })
+  } else if (role.value === 'mechanic') {
+    items.push({ label: 'Mechanic Dashboard', to: '/mechanic/dashboard', icon: LayoutDashboard })
+  } else {
+    items.push({ label: role.value === 'cashier' ? 'Desk Dashboard' : 'Reception Dashboard', to: '/staff/dashboard', icon: LayoutDashboard })
   }
-
+  if (auth.permissions?.can_view_customers) items.push({ label: 'Customers & Vehicles', to: '/customers', icon: CarFront })
+  if (auth.permissions?.can_manage_repairs && role.value !== 'mechanic') items.push({ label: 'Appointments & Repairs', to: '/repairs', icon: ClipboardList })
+  if (auth.permissions?.can_manage_users) items.push({ label: 'Staff & Mechanics', to: '/employees', icon: Users })
+  if (auth.permissions?.can_manage_inventory) items.push({ label: 'Inventory & Spare Parts', to: '/inventory', icon: Package })
+  if (auth.permissions?.can_process_payments) items.push({ label: 'Payments & Transactions', to: '/sales', icon: Wallet })
+  if (auth.permissions?.can_view_financial_reports || auth.permissions?.can_view_repair_reports || auth.permissions?.can_view_inventory_reports) {
+    items.push({ label: 'Reports & Analytics', to: '/reports', icon: ChartNoAxesCombined })
+  }
+  if (auth.permissions?.can_manage_settings) items.push({ label: 'System Settings', to: '/settings', icon: Settings })
   if (role.value === 'mechanic') {
-    return [
-      { label: 'Mechanic Dashboard', to: '/mechanic/dashboard', icon: LayoutDashboard },
+    items.push(
       { label: 'My Repair Orders', to: '/mechanic/repairs?tab=orders', matchTab: 'orders', icon: ClipboardList },
       { label: 'Vehicle Inspection', to: '/mechanic/repairs?tab=inspection', matchTab: 'inspection', icon: ClipboardCheck },
       { label: 'Request Spare Parts', to: '/mechanic/repairs?tab=parts', matchTab: 'parts', icon: Package },
       { label: 'Repair History', to: '/mechanic/repairs?tab=history', matchTab: 'history', icon: History },
-    ]
-  }
-
-  if (role.value === 'cashier') {
-    return [
-      { label: 'Desk Dashboard', to: '/staff/dashboard', icon: LayoutDashboard },
-      { label: 'Payments & Billing', to: '/sales', icon: Wallet },
-      { label: 'Financial Reports', to: '/reports', icon: ChartNoAxesCombined },
-    ]
-  }
-
-  // Staff / Receptionist
-  const items = [
-    { label: 'Reception Dashboard', to: '/staff/dashboard', icon: LayoutDashboard },
-    { label: 'Customers & Vehicles', to: '/customers', icon: CarFront },
-    { label: 'Appointments & Walk-Ins', to: '/repairs', icon: ClipboardList },
-  ]
-  if (auth.permissions?.can_process_payments) {
-    items.push({ label: 'Payments & Billing', to: '/sales', icon: Wallet })
-  }
-  if (auth.permissions?.can_manage_inventory) {
-    items.push({ label: 'Inventory & Parts', to: '/inventory', icon: Package })
+    )
   }
   return items
 })

@@ -34,6 +34,7 @@ class WorkshopSetting extends Model
     public static function allWithDefaults(): array
     {
         $values = self::DEFAULTS;
+        $rolePermissions = [];
 
         try {
             if (Schema::hasTable('workshop_settings')) {
@@ -43,6 +44,7 @@ class WorkshopSetting extends Model
                         $values[$k] = (string) $v;
                     }
                 }
+                $rolePermissions = json_decode((string) ($stored['role_permissions'] ?? ''), true) ?: [];
             }
         } catch (Throwable) {
             // Fall back to defaults safely
@@ -59,6 +61,7 @@ class WorkshopSetting extends Model
             'default_tax_rate' => (float) $values['default_tax_rate'],
             'allow_staff_payments' => in_array($values['allow_staff_payments'], ['1', 'true', true, 1], true),
             'allow_staff_inventory' => in_array($values['allow_staff_inventory'], ['1', 'true', true, 1], true),
+            'role_permissions' => $rolePermissions,
         ];
     }
 
@@ -71,49 +74,64 @@ class WorkshopSetting extends Model
 
     public static function permissionsForRole(string $role): array
     {
-        if (in_array($role, ['admin', 'manager'], true)) {
-            return [
-                'can_manage_users' => true,
-                'can_manage_settings' => true,
-                'can_manage_services' => true,
-                'can_manage_inventory' => true,
-                'can_process_payments' => true,
-                'can_view_financial_reports' => true,
-            ];
-        }
-
-        if ($role === 'cashier') {
-            return [
-                'can_manage_users' => false,
-                'can_manage_settings' => false,
-                'can_manage_services' => false,
-                'can_manage_inventory' => false,
-                'can_process_payments' => true,
-                'can_view_financial_reports' => true,
-            ];
-        }
-
-        if (in_array($role, ['staff', 'service_advisor'], true)) {
-            $settings = self::allWithDefaults();
-
-            return [
-                'can_manage_users' => false,
-                'can_manage_settings' => false,
-                'can_manage_services' => false,
-                'can_manage_inventory' => (bool) $settings['allow_staff_inventory'],
-                'can_process_payments' => (bool) $settings['allow_staff_payments'],
-                'can_view_financial_reports' => false,
-            ];
-        }
-
-        // Mechanic
-        return [
-            'can_manage_users' => false,
-            'can_manage_settings' => false,
-            'can_manage_services' => false,
-            'can_manage_inventory' => false,
-            'can_process_payments' => false,
-            'can_view_financial_reports' => false,
+        $settings = self::allWithDefaults();
+        $all = [
+            'can_manage_users' => true,
+            'can_manage_settings' => true,
+            'can_manage_services' => true,
+            'can_view_customers' => true,
+            'can_manage_customers' => true,
+            'can_manage_repairs' => true,
+            'can_approve_parts_requests' => true,
+            'can_view_repair_reports' => true,
+            'can_manage_inventory' => true,
+            'can_view_inventory_reports' => true,
+            'can_process_payments' => true,
+            'can_view_financial_reports' => true,
         ];
+        $defaults = [
+            'manager' => $all,
+            'service_advisor' => [
+                'can_manage_users' => false, 'can_manage_settings' => false, 'can_manage_services' => false,
+                'can_view_customers' => true, 'can_manage_customers' => true, 'can_manage_repairs' => true,
+                'can_approve_parts_requests' => true,
+                'can_view_repair_reports' => true,
+                'can_manage_inventory' => (bool) $settings['allow_staff_inventory'],
+                'can_view_inventory_reports' => true,
+                'can_process_payments' => (bool) $settings['allow_staff_payments'], 'can_view_financial_reports' => false,
+            ],
+            'staff' => [
+                'can_manage_users' => false, 'can_manage_settings' => false, 'can_manage_services' => false,
+                'can_view_customers' => true, 'can_manage_customers' => true, 'can_manage_repairs' => true,
+                'can_approve_parts_requests' => true,
+                'can_view_repair_reports' => true,
+                'can_manage_inventory' => (bool) $settings['allow_staff_inventory'],
+                'can_view_inventory_reports' => true,
+                'can_process_payments' => (bool) $settings['allow_staff_payments'], 'can_view_financial_reports' => false,
+            ],
+            'cashier' => [
+                'can_manage_users' => false, 'can_manage_settings' => false, 'can_manage_services' => false,
+                'can_view_customers' => true, 'can_manage_customers' => false, 'can_manage_repairs' => false, 'can_manage_inventory' => false,
+                'can_approve_parts_requests' => false,
+                'can_view_repair_reports' => true,
+                'can_view_inventory_reports' => true,
+                'can_process_payments' => true, 'can_view_financial_reports' => true,
+            ],
+            'mechanic' => [
+                'can_manage_users' => false, 'can_manage_settings' => false, 'can_manage_services' => false,
+                'can_view_customers' => false, 'can_manage_customers' => false, 'can_manage_repairs' => true, 'can_manage_inventory' => false,
+                'can_approve_parts_requests' => false,
+                'can_view_repair_reports' => true,
+                'can_view_inventory_reports' => true,
+                'can_process_payments' => false, 'can_view_financial_reports' => false,
+            ],
+        ];
+        if ($role === 'admin') return $all;
+        $base = $defaults[$role] ?? $defaults['staff'];
+        $custom = $settings['role_permissions'][$role] ?? [];
+        foreach ($base as $key => $value) {
+            if (isset($custom[$key]) && is_bool($custom[$key])) $base[$key] = $custom[$key];
+        }
+        return $base;
     }
 }

@@ -15,12 +15,15 @@ import {
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import { notify } from '@/services/toast'
 
 const auth = useAuthStore()
 const loading = ref(true)
 const actionBusyId = ref(null)
 const error = ref('')
 const notice = ref('')
+const checkoutTarget = ref(null)
 
 const data = ref({
   todays_appointments_count: 0,
@@ -29,6 +32,7 @@ const data = ref({
   active_repairs_count: 0,
   vehicles_in_shop_count: 0,
   awaiting_pickup_count: 0,
+  available_mechanics: 0,
   todays_appointments: [],
   pending_requests: [],
   vehicles_in_shop: [],
@@ -44,6 +48,7 @@ const statCards = computed(() => [
   { label: 'Active Repair Orders', value: String(data.value.active_repairs_count || 0), sub: 'Open workshop orders', icon: Wrench },
   { label: 'Vehicles in Shop', value: String(data.value.vehicles_in_shop_count || 0), sub: 'Currently in service bays', icon: CarFront },
   { label: 'Awaiting Pickup', value: String(data.value.awaiting_pickup_count || 0), sub: 'Ready for customer check-out', icon: CheckCircle2 },
+  { label: 'Available Mechanics', value: String(data.value.available_mechanics || 0), sub: 'Active mechanics without open work', icon: UserPlus },
 ])
 
 function statusClass(status) {
@@ -79,25 +84,35 @@ async function handleCheckIn(order) {
   try {
     const { data: res } = await api.post(`/repair-orders/${order.id}/check-in`)
     notice.value = `RO-${String(order.id).padStart(4, '0')} checked in (${res.data.status}).`
+    notify(notice.value, 'success')
     await loadStaffDashboard()
   } catch (err) {
     error.value = formatApiError(err, 'Unable to check in vehicle.')
+    notify(error.value, 'error')
   } finally {
     actionBusyId.value = null
   }
 }
 
 async function handleCheckOut(order) {
-  if (!window.confirm(`Release vehicle and complete RO-${String(order.id).padStart(4, '0')}?`)) return
+  checkoutTarget.value = order
+}
+
+async function confirmCheckOut() {
+  const order = checkoutTarget.value
+  if (!order) return
   actionBusyId.value = order.id
   error.value = ''
   notice.value = ''
   try {
     await api.post(`/repair-orders/${order.id}/check-out`)
+    checkoutTarget.value = null
     notice.value = `RO-${String(order.id).padStart(4, '0')} checked out and marked Completed.`
+    notify(notice.value, 'success')
     await loadStaffDashboard()
   } catch (err) {
     error.value = formatApiError(err, 'Unable to check out vehicle.')
+    notify(error.value, 'error')
   } finally {
     actionBusyId.value = null
   }
@@ -111,6 +126,15 @@ onMounted(loadStaffDashboard)
     <span>{{ error }}</span>
     <button type="button" class="outline" @click="loadStaffDashboard">Retry</button>
   </div>
+  <ConfirmDialog
+    :open="!!checkoutTarget"
+    title="Release this vehicle?"
+    :message="checkoutTarget ? `Confirm the vehicle release for RO-${String(checkoutTarget.id).padStart(4, '0')}? This will complete the repair order.` : ''"
+    confirm-label="Release vehicle"
+    :busy="!!actionBusyId"
+    @cancel="checkoutTarget = null"
+    @confirm="confirmCheckOut"
+  />
   <div v-if="notice" class="success-banner mb-4">{{ notice }}</div>
 
   <!-- Staff / Receptionist Front Desk Hero -->

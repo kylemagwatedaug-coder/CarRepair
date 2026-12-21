@@ -30,19 +30,11 @@ class InvoicePolicy
 
     public function delete(User $user, Invoice $invoice): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasPermission('can_process_payments') && $user->hasRole('admin', 'manager');
     }
 
     private function canProcessPayments(User $user): bool
     {
-        if ($user->hasRole('admin', 'manager', 'cashier')) {
-            return true;
-        }
-
-        if ($user->hasRole('staff', 'service_advisor')) {
-            return WorkshopSetting::getBool('allow_staff_payments', true);
-        }
-
-        return false;
+        return $user->hasPermission('can_process_payments');
     }
 }

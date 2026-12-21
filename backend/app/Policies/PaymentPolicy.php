@@ -25,19 +25,11 @@ class PaymentPolicy
 
     public function reverse(User $user, Payment $payment): bool
     {
-        return $user->hasRole('admin', 'manager', 'cashier');
+        return $user->hasPermission('can_process_payments');
     }
 
     private function canProcessPayments(User $user): bool
     {
-        if ($user->hasRole('admin', 'manager', 'cashier')) {
-            return true;
-        }
-
-        if ($user->hasRole('staff', 'service_advisor')) {
-            return WorkshopSetting::getBool('allow_staff_payments', true);
-        }
-
-        return false;
+        return $user->hasPermission('can_process_payments');
     }
 }

@@ -96,6 +96,7 @@ class RepairOrderController extends ApiController
 
         $order = DB::transaction(function () use ($data) {
             $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
+            $fields['source'] = $fields['appointment_at'] ?? null ? 'Booking' : 'Walk-in';
             $fields['opened_at'] = now();
             if (($fields['status'] ?? null) === 'Completed') {
                 $fields['closed_at'] = now();
@@ -131,6 +132,7 @@ class RepairOrderController extends ApiController
                 'diagnosis',
                 'vehicle_condition',
                 'recommended_services',
+                'inspection_checklist',
                 'notes',
                 'services',
                 'parts',

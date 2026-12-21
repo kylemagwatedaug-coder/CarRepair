@@ -27,6 +27,8 @@ import api, { formatApiError } from '@/services/api'
 import { formatCurrency } from '@/config/modules'
 import { vehicleMakes, vehicleModelsByMake } from '@/config/vehicleCatalog'
 import PitstopLogo from '@/components/PitstopLogo.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import { notify } from '@/services/toast'
 
 const today = new Date().toISOString().slice(0, 10)
 
@@ -58,13 +60,14 @@ const lightboxPhoto = ref(null)
 // My Appointments lookup modal
 const myAppointmentsOpen = ref(false)
 const lookupPlate = ref('')
-const lookupEmail = ref('')
+const lookupContact = ref('')
 const lookupLoading = ref(false)
 const lookupError = ref('')
 const lookupResults = ref([])
 const lookupSearched = ref(false)
 const lookupNotice = ref('')
 const lookupActionLoading = ref(false)
+const cancelTarget = ref(null)
 const rescheduleRow = ref(null)
 const rescheduleDate = ref(today)
 const rescheduleSlot = ref('')
@@ -77,6 +80,7 @@ const customVehicleModel = ref('')
 const form = reactive({
   service_ids: [],
   full_name: '',
+  phone: '',
   email: '',
   vehicle_make: '',
   vehicle_model: '',
@@ -387,6 +391,7 @@ async function submitAppointment() {
     const payload = {
       service_ids: form.service_ids,
       full_name: form.full_name,
+      phone: form.phone.trim(),
       email: form.email,
       vehicle_make: form.vehicle_make,
       vehicle_model: form.vehicle_model,
@@ -417,7 +422,7 @@ async function submitAppointment() {
     form.qr_reference_no = ''
     modalStep.value = 4
     lookupPlate.value = data.data.vehicle?.plate_no || form.plate_no
-    lookupEmail.value = form.email.trim()
+    lookupContact.value = form.email.trim()
     await loadSlots()
   } catch (err) {
     submitError.value = formatApiError(err, 'Unable to confirm appointment. Please check your entries.')
@@ -469,7 +474,9 @@ async function searchAppointments() {
     const { data } = await api.get('/public/appointments', {
       params: {
         plate_no: lookupPlate.value.trim(),
-        email: lookupEmail.value.trim(),
+        ...(lookupContact.value.trim().includes('@')
+          ? { email: lookupContact.value.trim() }
+          : { phone: lookupContact.value.trim() }),
       },
     })
     lookupResults.value = data.data || []
@@ -518,7 +525,9 @@ async function submitReschedule() {
   try {
     const { data } = await api.patch(`/public/appointments/${rescheduleRow.value.id}/reschedule`, {
       plate_no: lookupPlate.value.trim(),
-      email: lookupEmail.value.trim(),
+      ...(lookupContact.value.trim().includes('@')
+        ? { email: lookupContact.value.trim() }
+        : { phone: lookupContact.value.trim() }),
       preferred_date: rescheduleDate.value,
       time_slot: rescheduleSlot.value,
     })
@@ -536,18 +545,27 @@ async function submitReschedule() {
 }
 
 async function cancelAppointment(item) {
-  if (!window.confirm(`Cancel appointment ${item.reference}?`)) return
+  cancelTarget.value = item
+}
+
+async function confirmCancelAppointment() {
+  const item = cancelTarget.value
+  if (!item) return
   lookupActionLoading.value = true
   lookupError.value = ''
   lookupNotice.value = ''
   try {
     const { data } = await api.post(`/public/appointments/${item.id}/cancel`, {
       plate_no: lookupPlate.value.trim(),
-      email: lookupEmail.value.trim(),
+      ...(lookupContact.value.trim().includes('@')
+        ? { email: lookupContact.value.trim() }
+        : { phone: lookupContact.value.trim() }),
     })
     lookupResults.value = lookupResults.value.map((r) => (r.id === item.id ? data.data : r))
     if (rescheduleRow.value?.id === item.id) rescheduleRow.value = null
+    cancelTarget.value = null
     lookupNotice.value = `${item.reference} has been cancelled.`
+    notify(lookupNotice.value, 'success')
     await loadSlots()
   } catch (err) {
     lookupError.value = formatApiError(err, 'Unable to cancel appointment.')
@@ -974,6 +992,12 @@ onMounted(async () => {
                   <label for="cust-name">Full Name <em>*</em></label>
                   <input id="cust-name" v-model="form.full_name" type="text" placeholder="Enter your full name" required />
                   <span v-if="fieldErrors.full_name" class="field-error">{{ fieldErrors.full_name[0] }}</span>
+                </div>
+
+                <div class="field">
+                  <label for="cust-phone">Phone Number <em>*</em></label>
+                  <input id="cust-phone" v-model="form.phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 09XX XXX XXXX" required />
+                  <span v-if="fieldErrors.phone" class="field-error">{{ fieldErrors.phone[0] }}</span>
                 </div>
 
                 <div class="field">
@@ -1502,7 +1526,7 @@ onMounted(async () => {
         <div class="modal-head portal-modal-head">
           <div>
             <small class="portal-modal-kicker">PITSTOP AUTO HUB</small>
-            <h3>My Appointments</h3>
+            <h3>My Repair Updates</h3>
           </div>
           <button type="button" class="icon-btn" @click="myAppointmentsOpen = false">
             <X class="w-4 h-4" />
@@ -1511,7 +1535,7 @@ onMounted(async () => {
 
         <div class="modal-body">
           <p class="text-xs text-slate-600 m-0">
-            Enter your vehicle plate number and the email address used when booking to check your appointment status.
+            Enter your plate number and the email address or phone number registered with the shop to see repair status and uploaded inspection photos.
           </p>
 
           <form class="portal-form-split" @submit.prevent="searchAppointments">
@@ -1520,8 +1544,8 @@ onMounted(async () => {
               <input id="lookup-plate" v-model="lookupPlate" type="text" placeholder="ABC 1234" required />
             </div>
             <div class="field">
-              <label for="lookup-email">Email Address</label>
-              <input id="lookup-email" v-model="lookupEmail" type="email" placeholder="example@gmail.com" required />
+              <label for="lookup-contact">Email or Phone Number</label>
+              <input id="lookup-contact" v-model="lookupContact" type="text" placeholder="example@gmail.com or 09xxxxxxxxx" required />
             </div>
             <div class="flex items-end">
               <button type="submit" class="portal-gold-btn w-full justify-center" :disabled="lookupLoading">
@@ -1586,6 +1610,7 @@ onMounted(async () => {
                   <th>SCHEDULE</th>
                   <th>PAYMENT</th>
                   <th>STATUS</th>
+                  <th>REPAIR PHOTOS</th>
                   <th>ACTIONS</th>
                 </tr>
               </thead>
@@ -1607,6 +1632,14 @@ onMounted(async () => {
                     </small>
                   </td>
                   <td><span class="badge" :class="item.status === 'Confirmed' || item.status === 'Completed' ? 'good' : item.status === 'Ready for Pickup' || item.status === 'Quality Check' ? 'blue' : item.status === 'Cancelled' ? 'muted' : 'warn'">{{ item.status }}</span></td>
+                  <td>
+                    <div v-if="item.photos?.length" class="flex flex-wrap gap-2">
+                      <a v-for="photo in item.photos" :key="photo.id" :href="photo.url" target="_blank" rel="noopener noreferrer" :title="photo.caption || 'Repair photo'">
+                        <img :src="photo.url" :alt="photo.caption || 'Repair inspection photo'" class="h-16 w-16 rounded-lg border border-slate-200 object-cover" />
+                      </a>
+                    </div>
+                    <span v-else class="text-xs text-slate-400">No photos shared yet</span>
+                  </td>
                   <td>
                     <div v-if="item.status === 'Pending'" class="row-actions">
                       <button
@@ -1634,11 +1667,21 @@ onMounted(async () => {
           </div>
 
           <div v-else-if="lookupSearched && !lookupLoading" class="empty">
-            No scheduled appointments matched that plate number and email address.
+            No repairs matched that plate number and customer contact.
           </div>
         </div>
       </div>
     </div>
+    <ConfirmDialog
+      :open="!!cancelTarget"
+      title="Cancel this appointment?"
+      :message="cancelTarget ? `Cancel appointment ${cancelTarget.reference}? Only pending appointments can be cancelled online.` : ''"
+      confirm-label="Cancel appointment"
+      danger
+      :busy="lookupActionLoading"
+      @cancel="cancelTarget = null"
+      @confirm="confirmCancelAppointment"
+    />
   </div>
 </template>
 

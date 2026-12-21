@@ -31,7 +31,7 @@ class CustomerController extends ApiController
         return response()->json(
             $customer->load([
                 'vehicles',
-                'repairOrders' => fn ($q) => $q->with(['vehicle', 'mechanic:id,full_name,position', 'services:id,name', 'invoice'])->latest('id'),
+                'repairOrders' => fn ($q) => $q->with(['vehicle', 'mechanic:id,full_name,position', 'services:id,name', 'invoice.payments.reversal'])->latest('id'),
             ])
         );
     }
