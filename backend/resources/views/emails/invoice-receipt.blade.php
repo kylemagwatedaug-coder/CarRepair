@@ -7,13 +7,13 @@
 <body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1e293b;">
   <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
     <div style="background:#0f172a;padding:20px 24px;color:#ffffff;">
-      <div style="font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#f87171;font-weight:700;">CarRepair Auto Service Center</div>
+      <div style="font-size:15px;font-weight:800;letter-spacing:-0.02em;"><span style="color:#ffffff;">Pit</span><span style="color:#ef633b;">stop</span> <span style="font-size:10px;letter-spacing:2.4px;color:#94a3b8;font-weight:700;margin-left:4px;">AUTO HUB</span></div>
       <h2 style="margin:6px 0 0;font-size:20px;">Official Invoice &amp; Payment Receipt ({{ $invoiceCode }})</h2>
     </div>
 
     <div style="padding:24px;">
       <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">
-        Hi <strong>{{ $invoice->repairOrder?->customer?->full_name ?? 'Customer' }}</strong>, here is your official service invoice and payment receipt from CarRepair Auto Service Center.
+        Hi <strong>{{ $invoice->repairOrder?->customer?->full_name ?? 'Customer' }}</strong>, here is your official service invoice and payment receipt from Pitstop Auto Hub.
       </p>
 
       <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
@@ -91,7 +91,7 @@
       </table>
 
       <p style="margin:0;font-size:12px;color:#64748b;line-height:1.5;">
-        Thank you for choosing CarRepair Auto Service Center! (Mon–Sat · 8:00 AM – 5:30 PM)
+        Thank you for choosing Pitstop Auto Hub! (Mon–Sat · 8:00 AM – 5:30 PM)
       </p>
     </div>
   </div>

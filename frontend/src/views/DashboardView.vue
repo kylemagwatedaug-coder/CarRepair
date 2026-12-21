@@ -8,14 +8,17 @@ import {
   ArrowRight,
   AlertTriangle,
   CalendarDays,
+  ClipboardList,
+  Clock,
 } from 'lucide-vue-next'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
-const canViewSales = computed(() =>
-  ['admin', 'manager', 'cashier'].includes(auth.user?.role)
-)
+const role = computed(() => auth.user?.role || 'staff')
+const isAdmin = computed(() => ['admin', 'manager'].includes(role.value))
+const isMechanic = computed(() => role.value === 'mechanic')
+const canViewSales = computed(() => ['admin', 'manager', 'cashier'].includes(role.value))
 
 const loading = ref(true)
 const error = ref('')
@@ -23,7 +26,10 @@ const dashboard = ref({
   customers: 0,
   open_repairs: 0,
   completed_repairs: 0,
-  sales_total: 0,
+  pending_appointments: 0,
+  pending_inspection: 0,
+  ready_for_pickup: 0,
+  sales_total: null,
   low_stock: 0,
 })
 const recentOrders = ref([])
@@ -45,24 +51,86 @@ function statusClass(status) {
   return ''
 }
 
-const statCards = computed(() => [
-  ['Active Repair Orders', String(dashboard.value.open_repairs), 'Open & in-progress jobs', Wrench],
-  ['Completed Repairs', String(dashboard.value.completed_repairs), 'Closed repair orders', CheckCircle2],
-  ['Registered Customers', String(dashboard.value.customers), 'Active customer profiles', Users],
-  canViewSales.value
-    ? ['Total Collected Sales', formatCurrency(dashboard.value.sales_total), 'Recorded payments (net of reversals)', Wallet]
-    : ['Low-Stock Parts', String(dashboard.value.low_stock), 'Parts at or below reorder level', AlertTriangle],
-])
+const heroContent = computed(() => {
+  if (isMechanic.value) {
+    return {
+      kicker: '● MECHANIC WORKBENCH',
+      titleTop: 'Inspect, repair, and',
+      titleAccent: 'deliver with precision.',
+      desc: 'Review your assigned vehicles, reported customer issues, inspection notes, and live repair statuses.',
+      primaryLabel: 'Open assigned repairs',
+      primaryTo: '/repairs',
+      tagLabel: 'MECHANIC PORTAL',
+    }
+  }
+  if (isAdmin.value) {
+    return {
+      kicker: '● ADMINISTRATOR OVERVIEW',
+      titleTop: 'Keep every vehicle',
+      titleAccent: 'running at its best.',
+      desc: 'Manage staff accounts, customer vehicles, repair operations, inventory, and financial analytics in one place.',
+      primaryLabel: 'Manage repair orders',
+      primaryTo: '/repairs',
+      tagLabel: 'ADMIN CONTROL',
+    }
+  }
+  return {
+    kicker: '● STAFF & RECEPTION DESK',
+    titleTop: 'Coordinate every visit',
+    titleAccent: 'from booking to pickup.',
+    desc: 'Register walk-in customers, confirm online appointments, create repair orders, and track service progress.',
+    primaryLabel: role.value === 'cashier' ? 'Open sales & payments' : 'Manage appointments & repairs',
+    primaryTo: role.value === 'cashier' ? '/sales' : '/repairs',
+    tagLabel: 'STAFF PORTAL',
+  }
+})
+
+const statCards = computed(() => {
+  if (isMechanic.value) {
+    return [
+      ['My Active Repairs', String(dashboard.value.open_repairs || 0), 'Assigned jobs in progress', Wrench],
+      ['Pending / Diagnosing', String(dashboard.value.pending_inspection || 0), 'Awaiting inspection or diagnosis', Clock],
+      ['Ready for Pickup', String(dashboard.value.ready_for_pickup || 0), 'Awaiting customer release', ClipboardList],
+      ['My Completed Jobs', String(dashboard.value.completed_repairs || 0), 'Finished assigned repairs', CheckCircle2],
+    ]
+  }
+
+  if (canViewSales.value) {
+    return [
+      ['Active Repair Orders', String(dashboard.value.open_repairs || 0), 'Open & in-progress jobs', Wrench],
+      ['Completed Repairs', String(dashboard.value.completed_repairs || 0), 'Closed repair orders', CheckCircle2],
+      ['Registered Customers', String(dashboard.value.customers || 0), 'Active customer profiles', Users],
+      ['Total Collected Sales', formatCurrency(dashboard.value.sales_total || 0), 'Recorded payments (net of reversals)', Wallet],
+    ]
+  }
+
+  return [
+    ['Active Repair Orders', String(dashboard.value.open_repairs || 0), 'Open & in-progress jobs', Wrench],
+    ['Pending Appointments', String(dashboard.value.pending_appointments || 0), 'Awaiting staff confirmation', Clock],
+    ['Registered Customers', String(dashboard.value.customers || 0), 'Active customer profiles', Users],
+    ['Completed Repairs', String(dashboard.value.completed_repairs || 0), 'Closed repair orders', CheckCircle2],
+  ]
+})
 
 async function loadDashboard() {
   loading.value = true
   error.value = ''
   try {
-    const [dashRes, ordersRes, invRes] = await Promise.all([
-      api.get('/reports/dashboard'),
-      api.get('/repair-orders', { params: { per_page: 5 } }),
-      api.get('/reports/inventory'),
-    ])
+    const requests = [api.get('/reports/dashboard')]
+
+    if (role.value !== 'cashier') {
+      requests.push(api.get('/repair-orders', { params: { per_page: 6 } }))
+    } else {
+      requests.push(Promise.resolve({ data: { data: [] } }))
+    }
+
+    if (isAdmin.value) {
+      requests.push(api.get('/reports/inventory'))
+    } else {
+      requests.push(Promise.resolve({ data: { low_stock: [] } }))
+    }
+
+    const [dashRes, ordersRes, invRes] = await Promise.all(requests)
 
     dashboard.value = dashRes.data
     recentOrders.value = ordersRes.data.data || []
@@ -85,24 +153,32 @@ onMounted(loadDashboard)
 
   <div class="hero">
     <div class="hero-copy">
-      <small>● WORKSHOP OVERVIEW</small>
+      <small>{{ heroContent.kicker }}</small>
       <h2>
-        Keep every vehicle<br />
-        <em>running at its best.</em>
+        {{ heroContent.titleTop }}<br />
+        <em>{{ heroContent.titleAccent }}</em>
       </h2>
-      <p>
-        Monitor repair operations, customers, inventory, and shop performance in one place.
-      </p>
-      <RouterLink to="/repairs" class="primary">
-        View repair orders <ArrowRight />
-      </RouterLink>
+      <p>{{ heroContent.desc }}</p>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <RouterLink :to="heroContent.primaryTo" class="primary">
+          {{ heroContent.primaryLabel }} <ArrowRight />
+        </RouterLink>
+        <RouterLink
+          v-if="!isMechanic && role !== 'cashier'"
+          to="/customers"
+          class="outline"
+          style="background: rgba(255, 255, 255, 0.1); color: #ffffff; border-color: rgba(255, 255, 255, 0.22);"
+        >
+          Register customer
+        </RouterLink>
+      </div>
     </div>
 
     <div class="hero-art">
-      <div class="car-shape">CAR<br />REPAIR</div>
+      <div class="car-shape">PIT<br />STOP</div>
       <div class="hero-tag">
-        PRECISION SERVICE<br />
-        <b>01 / 06</b>
+        {{ heroContent.tagLabel }}<br />
+        <b>{{ auth.roleLabel.toUpperCase() }}</b>
       </div>
     </div>
   </div>
@@ -110,11 +186,11 @@ onMounted(loadDashboard)
   <div class="section-title">
     <div>
       <small>AT A GLANCE</small>
-      <h2>Workshop performance</h2>
+      <h2>{{ isMechanic ? 'My assigned workload' : 'Workshop performance' }}</h2>
     </div>
     <span class="period">
       <CalendarDays />
-      {{ loading ? 'Refreshing...' : 'Live workshop summary' }}
+      {{ loading ? 'Refreshing...' : `Signed in as ${auth.user?.name || auth.roleLabel}` }}
     </span>
   </div>
 
@@ -129,14 +205,14 @@ onMounted(loadDashboard)
     </article>
   </div>
 
-  <div class="columns">
-    <article class="panel">
+  <div :class="isAdmin ? 'columns' : 'mt-4'">
+    <article v-if="role !== 'cashier'" class="panel">
       <div class="panel-head">
         <div>
-          <small>LIVE WORKSHOP</small>
-          <h3>Recent repair orders</h3>
+          <small>{{ isMechanic ? 'ASSIGNED WORK ORDERS' : 'LIVE WORKSHOP' }}</small>
+          <h3>{{ isMechanic ? 'My assigned repair orders & reported issues' : 'Recent repair orders' }}</h3>
         </div>
-        <RouterLink to="/repairs">View all →</RouterLink>
+        <RouterLink to="/repairs">{{ isMechanic ? 'Update status & notes →' : 'View all →' }}</RouterLink>
       </div>
 
       <div class="table-scroll">
@@ -145,7 +221,8 @@ onMounted(loadDashboard)
             <tr>
               <th>ORDER / CUSTOMER</th>
               <th>VEHICLE</th>
-              <th>MECHANIC</th>
+              <th v-if="isMechanic">REPORTED PROBLEM / DIAGNOSIS</th>
+              <th v-else>MECHANIC</th>
               <th>STATUS</th>
             </tr>
           </thead>
@@ -159,7 +236,11 @@ onMounted(loadDashboard)
                 {{ order.vehicle ? `${order.vehicle.make} ${order.vehicle.model}` : '—' }}
                 <small>{{ order.vehicle?.plate_no || '' }}</small>
               </td>
-              <td>{{ order.mechanic?.full_name || 'Unassigned' }}</td>
+              <td v-if="isMechanic">
+                <b>{{ order.diagnosis || 'Pending inspection' }}</b>
+                <small>{{ order.notes || (order.services || []).map((s) => s.name).join(', ') || 'No customer notes' }}</small>
+              </td>
+              <td v-else>{{ order.mechanic?.full_name || 'Unassigned' }}</td>
               <td>
                 <span class="badge" :class="statusClass(order.status)">
                   {{ order.status }}
@@ -167,14 +248,16 @@ onMounted(loadDashboard)
               </td>
             </tr>
             <tr v-if="!loading && !recentOrders.length">
-              <td colspan="4" class="empty">No repair orders recorded yet.</td>
+              <td colspan="4" class="empty">
+                {{ isMechanic ? 'No repair orders are currently assigned to you.' : 'No repair orders recorded yet.' }}
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
     </article>
 
-    <article class="panel stock">
+    <article v-if="isAdmin" class="panel stock">
       <div class="panel-head">
         <div>
           <small>INVENTORY WATCH</small>

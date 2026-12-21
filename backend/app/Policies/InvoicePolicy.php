@@ -4,31 +4,37 @@ namespace App\Policies;
 
 use App\Models\Invoice;
 use App\Models\User;
+use App\Models\WorkshopSetting;
 
 class InvoicePolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->is_active;
+        return $user->is_active && $this->canProcessPayments($user);
     }
 
     public function view(User $user, Invoice $invoice): bool
     {
-        return $user->is_active;
+        return $user->is_active && $this->canProcessPayments($user);
     }
 
     public function create(User $user): bool
     {
-        return $user->hasRole('admin', 'manager', 'cashier', 'service_advisor');
+        return $this->canProcessPayments($user);
     }
 
     public function update(User $user, Invoice $invoice): bool
     {
-        return $user->hasRole('admin', 'manager', 'cashier', 'service_advisor');
+        return $this->canProcessPayments($user);
     }
 
     public function delete(User $user, Invoice $invoice): bool
     {
-        return $user->hasRole('admin', 'manager');
+        return $user->hasPermission('can_process_payments') && $user->hasRole('admin', 'manager');
+    }
+
+    private function canProcessPayments(User $user): bool
+    {
+        return $user->hasPermission('can_process_payments');
     }
 }

@@ -1,10 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Printer, Send, X } from 'lucide-vue-next'
-import BrandLogo from '@/components/BrandLogo.vue'
 import api, { formatApiError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatCurrency, formatDate, formatInvoiceStatus } from '@/config/modules'
+import PitstopLogo from '@/components/PitstopLogo.vue'
 
 const props = defineProps({
   invoiceId: {
@@ -150,10 +150,10 @@ watch(
         <div v-else-if="invoice" class="receipt-sheet">
           <div class="receipt-header">
             <div class="flex items-start gap-3">
-              <BrandLogo :size="38" />
+              <PitstopLogo theme="light" size="sm" :icon-only="true" />
               <div>
                 <h2 class="m-0 text-base font-extrabold tracking-tight text-slate-900">
-                  CARREPAIR AUTO SERVICE CENTER
+                  <span>Pit</span><span style="color: #ef633b">stop</span> AUTO HUB
                 </h2>
                 <small class="block text-slate-500">Official Service Invoice &amp; Payment Receipt</small>
                 <small class="block text-[11px] text-slate-400">Mon–Sat · 8:00 AM – 5:30 PM</small>

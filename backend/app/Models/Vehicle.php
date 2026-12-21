@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Vehicle extends Model
 {
-    protected $fillable = ['customer_id', 'plate_no', 'vin', 'make', 'model', 'year', 'mileage'];
+    protected $fillable = ['customer_id', 'plate_no', 'vin', 'make', 'model', 'year', 'mileage', 'vehicle_type'];
 
     protected $casts = [
         'year' => 'integer',

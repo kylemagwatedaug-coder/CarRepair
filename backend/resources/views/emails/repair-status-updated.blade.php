@@ -7,7 +7,7 @@
 <body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1e293b;">
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
     <div style="background:#0f172a;padding:20px 24px;color:#ffffff;">
-      <div style="font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#f87171;font-weight:700;">CarRepair Auto Service Center</div>
+      <div style="font-size:15px;font-weight:800;letter-spacing:-0.02em;"><span style="color:#ffffff;">Pit</span><span style="color:#ef633b;">stop</span> <span style="font-size:10px;letter-spacing:2.4px;color:#94a3b8;font-weight:700;margin-left:4px;">AUTO HUB</span></div>
       <h2 style="margin:6px 0 0;font-size:20px;">
         {{ $repairOrder->status === 'Ready for Pickup' ? 'Your Vehicle Is Ready for Pickup!' : 'Service Completed' }}
       </h2>
@@ -21,7 +21,7 @@
         @if($repairOrder->status === 'Ready for Pickup')
           Great news! Our workshop team has finished servicing your vehicle and it is now <strong>Ready for Pickup</strong>.
         @else
-          Your repair order has been marked as <strong>Completed</strong>. Thank you for trusting CarRepair Auto Service Center!
+          Your repair order has been marked as <strong>Completed</strong>. Thank you for trusting Pitstop Auto Hub!
         @endif
       </p>
 

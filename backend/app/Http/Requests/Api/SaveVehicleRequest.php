@@ -25,6 +25,7 @@ class SaveVehicleRequest extends FormRequest
             'model' => [$required, 'string', 'max:80'],
             'year' => ['nullable', 'integer', 'min:1950', 'max:'.(date('Y') + 1)],
             'mileage' => ['nullable', 'integer', 'min:0'],
+            'vehicle_type' => ['nullable', 'string', 'max:60'],
         ];
     }
 }
