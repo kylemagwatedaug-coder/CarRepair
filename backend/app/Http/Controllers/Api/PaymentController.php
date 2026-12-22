@@ -7,6 +7,7 @@ use App\Http\Requests\Api\SavePaymentRequest;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\PaymentReversal;
+use App\Services\PaymentReceiptNotifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -97,7 +98,13 @@ class PaymentController extends ApiController
             return $payment->load(['invoice.repairOrder.customer', 'reversal.reversedByUser']);
         });
 
-        return $this->created($payment);
+        $email = app(PaymentReceiptNotifier::class)->send($payment);
+
+        return response()->json([
+            'message' => 'Payment recorded successfully.',
+            'data' => $payment->fresh(['invoice.repairOrder.customer', 'invoice.repairOrder.vehicle', 'reversal.reversedByUser']),
+            'email' => $email,
+        ], 201);
     }
 
     public function show(Payment $payment): JsonResponse

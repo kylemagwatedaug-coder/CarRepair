@@ -62,7 +62,7 @@
         </tr>
         @if($paidAmount > 0)
           <tr>
-            <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Online Payment Recorded</td>
+            <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Payment Details Submitted</td>
             <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;color:#15803d;">
               PHP {{ number_format($paidAmount, 2) }}
               @if($latestPayment)
@@ -82,6 +82,11 @@
             <td style="padding:8px 0;color:#64748b;">Remaining Balance</td>
             <td style="padding:8px 0;font-weight:700;text-align:right;">
               PHP {{ number_format($balanceDue, 2) }}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="2" style="padding:8px 0 0;font-size:12px;color:#64748b;line-height:1.5;">
+              This booking checkout has not verified or charged the payment. An official receipt will follow after a verified payment is recorded by the workshop.
             </td>
           </tr>
         @endif

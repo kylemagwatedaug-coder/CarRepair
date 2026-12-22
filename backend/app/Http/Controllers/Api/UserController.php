@@ -33,6 +33,7 @@ class UserController extends ApiController
                 'password' => Hash::make($data['password']),
                 'role' => $data['role'],
                 'is_active' => $data['is_active'] ?? true,
+                'registration_status' => 'approved',
             ]);
 
             if (! empty($data['employee_id'])) {
@@ -86,5 +87,35 @@ class UserController extends ApiController
         $user->delete();
 
         return response()->json(['message' => 'User account deleted']);
+    }
+
+    public function approveRegistration(Request $request, User $user): JsonResponse
+    {
+        Gate::authorize('reviewRegistration', $user);
+        abort_unless($user->registration_status === 'pending', 409, 'This account request has already been reviewed.');
+
+        $user->update([
+            'registration_status' => 'approved',
+            'registration_reviewed_at' => now(),
+            'registration_reviewed_by' => $request->user()->id,
+            'is_active' => true,
+        ]);
+
+        return $this->updated($user->fresh('employee'));
+    }
+
+    public function rejectRegistration(Request $request, User $user): JsonResponse
+    {
+        Gate::authorize('reviewRegistration', $user);
+        abort_unless($user->registration_status === 'pending', 409, 'This account request has already been reviewed.');
+
+        $user->update([
+            'registration_status' => 'rejected',
+            'registration_reviewed_at' => now(),
+            'registration_reviewed_by' => $request->user()->id,
+            'is_active' => false,
+        ]);
+
+        return $this->updated($user->fresh('employee'));
     }
 }

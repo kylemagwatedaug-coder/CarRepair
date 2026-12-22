@@ -10,12 +10,12 @@ class PartPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->is_active;
+        return $user->hasPermission('can_view_inventory');
     }
 
     public function view(User $user, Part $part): bool
     {
-        return $user->is_active;
+        return $user->hasPermission('can_view_inventory');
     }
 
     public function create(User $user): bool

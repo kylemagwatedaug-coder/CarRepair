@@ -8,6 +8,7 @@ import MechanicDashboardView from '@/views/MechanicDashboardView.vue'
 import MechanicWorkbenchView from '@/views/MechanicWorkbenchView.vue'
 import ModuleView from '@/views/ModuleView.vue'
 import ReportsView from '@/views/ReportsView.vue'
+import RegisterStaffAccountView from '@/views/RegisterStaffAccountView.vue'
 import StaffDashboardView from '@/views/StaffDashboardView.vue'
 import SystemSettingsView from '@/views/SystemSettingsView.vue'
 
@@ -28,6 +29,12 @@ const routes = [
     name: 'login',
     component: LoginView,
     meta: { guest: true, title: 'Staff & Admin Login' },
+  },
+  {
+    path: '/register/staff',
+    name: 'register-staff',
+    component: RegisterStaffAccountView,
+    meta: { guest: true, title: 'Request Staff Account' },
   },
   {
     path: '/workspace',
@@ -115,7 +122,7 @@ const routes = [
         meta: {
           title: 'Inventory & Spare Parts',
           key: 'inventory',
-          permission: 'can_manage_inventory',
+          permission: 'can_view_inventory',
         },
       },
       {
@@ -125,7 +132,7 @@ const routes = [
         meta: {
           title: 'Sales & Payment Management',
           key: 'sales',
-          roles: ['admin', 'manager', 'cashier', 'service_advisor'],
+          roles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
           permission: 'can_process_payments',
         },
       },

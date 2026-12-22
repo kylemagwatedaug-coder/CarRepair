@@ -795,7 +795,7 @@ onMounted(async () => {
                 <div class="portal-service-foot">
                   <span class="flex items-center gap-1">
                     <Images class="w-3.5 h-3.5" />
-                    {{ photosForService(svc.name).length }} photo(s)
+                    {{ photosForService(svc.name).length ? `${photosForService(svc.name).length} photo(s)` : 'Preview available' }}
                   </span>
                   <span class="portal-book-link">View Work →</span>
                 </div>
@@ -837,11 +837,15 @@ onMounted(async () => {
             </div>
 
             <div v-else class="portal-empty-gallery">
-              <Images class="w-8 h-8 mx-auto" style="color: #e44732" />
-              <b>No workshop photos available yet for {{ exploreService.name }}</b>
-              <small>
-                Photos of this service will be added soon. You can still reserve a slot anytime.
-              </small>
+              <div class="portal-placeholder-art" role="img" :aria-label="`${exploreService.name} photo placeholder`">
+                <div class="portal-placeholder-grid" />
+                <span class="portal-placeholder-icon">
+                  <component :is="serviceIcon(exploreService.name)" class="w-10 h-10" />
+                </span>
+                <span class="portal-placeholder-label">PITSTOP AUTO HUB · SERVICE PREVIEW</span>
+              </div>
+              <b>{{ exploreService.name }} photo placeholder</b>
+              <small>Add your workshop photos to this service gallery when they are ready. You can still reserve a slot anytime.</small>
             </div>
           </div>
         </div>
@@ -1481,9 +1485,9 @@ onMounted(async () => {
             <div class="portal-confirmed-icon">
               <CheckCircle2 class="w-10 h-10" />
             </div>
-            <h3>Booking &amp; Payment Received!</h3>
+            <h3>Booking Submitted!</h3>
             <p>
-              Your booking reference is <strong>{{ confirmation.reference }}</strong>. Your online payment has been recorded and a summary was sent to your email.
+              Your booking reference is <strong>{{ confirmation.reference }}</strong>. Your booking summary was emailed. The payment receipt will be emailed after your payment is verified.
             </p>
 
             <div class="portal-confirmed-grid">
@@ -1504,7 +1508,7 @@ onMounted(async () => {
                 <b>{{ confirmation.payment.invoice_reference || '—' }}</b>
               </div>
               <div v-if="confirmation.payment">
-                <small>DOWNPAYMENT PAID</small>
+                <small>DOWNPAYMENT RECORD</small>
                 <b class="text-emerald-700">
                   {{ formatCurrency(confirmation.payment.amount_paid) }}
                   ({{ confirmation.payment.channel_label }})
@@ -2114,6 +2118,49 @@ onMounted(async () => {
   color: #ff705c;
   display: grid;
   place-items: center;
+}
+
+.portal-placeholder-art {
+  position: relative;
+  width: min(100%, 560px);
+  min-height: 210px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 112, 92, 0.28);
+  border-radius: 16px;
+  color: #ff705c;
+  background: radial-gradient(circle at 72% 30%, rgba(228, 71, 50, 0.25), transparent 35%), linear-gradient(135deg, #111827, #202c40);
+}
+
+.portal-placeholder-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.18;
+  background-image: linear-gradient(rgba(255,255,255,.2) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.2) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(90deg, transparent, #000);
+}
+
+.portal-placeholder-icon {
+  position: relative;
+  display: grid;
+  width: 76px;
+  height: 76px;
+  place-items: center;
+  border: 1px solid rgba(255, 112, 92, 0.4);
+  border-radius: 20px;
+  background: rgba(17, 24, 39, 0.7);
+}
+
+.portal-placeholder-label {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  color: #cbd5e1;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .14em;
 }
 
 .portal-thumb {

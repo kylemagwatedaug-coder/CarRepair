@@ -11,6 +11,7 @@ use App\Models\Part;
 use App\Models\Payment;
 use App\Models\RepairOrder;
 use App\Models\Service;
+use App\Models\StockAdjustment;
 use App\Models\Vehicle;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -94,7 +95,8 @@ class RepairOrderController extends ApiController
         $data = $request->validated();
         $this->ensureVehicleBelongsToCustomer($data['vehicle_id'], $data['customer_id']);
 
-        $order = DB::transaction(function () use ($data) {
+        $userId = $request->user()?->id;
+        $order = DB::transaction(function () use ($data, $userId) {
             $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
             $fields['source'] = $fields['appointment_at'] ?? null ? 'Booking' : 'Walk-in';
             $fields['opened_at'] = now();
@@ -103,7 +105,7 @@ class RepairOrderController extends ApiController
             }
 
             $order = RepairOrder::create($fields);
-            $this->syncLineItems($order, $data);
+            $this->syncLineItems($order, $data, $userId);
 
             return $order->fresh(['customer', 'vehicle', 'mechanic', 'services', 'parts', 'invoice']);
         });
@@ -144,7 +146,8 @@ class RepairOrderController extends ApiController
         $this->ensureVehicleBelongsToCustomer($vehicleId, $customerId);
 
         $previousStatus = $repairOrder->status;
-        $updated = DB::transaction(function () use ($repairOrder, $data, $previousStatus, $relations) {
+        $userId = $request->user()?->id;
+        $updated = DB::transaction(function () use ($repairOrder, $data, $previousStatus, $relations, $userId) {
             $fields = Arr::except($data, ['services', 'parts', 'labor_total', 'parts_total']);
             $nextStatus = $fields['status'] ?? $previousStatus;
 
@@ -158,9 +161,9 @@ class RepairOrderController extends ApiController
             $repairOrder->update($fields);
 
             if ($nextStatus === 'Cancelled' && $previousStatus !== 'Cancelled') {
-                $this->restoreAttachedParts($repairOrder, true);
+                $this->restoreAttachedParts($repairOrder, true, $userId);
             } else {
-                $this->syncLineItems($repairOrder, $data);
+                $this->syncLineItems($repairOrder, $data, $userId);
             }
 
             return $repairOrder->fresh($relations);
@@ -181,7 +184,8 @@ class RepairOrderController extends ApiController
         $previousStatus = $repairOrder->status;
         $status = $request->validated('status');
 
-        DB::transaction(function () use ($repairOrder, $status, $previousStatus) {
+        $userId = $request->user()?->id;
+        DB::transaction(function () use ($repairOrder, $status, $previousStatus, $userId) {
             $repairOrder->update([
                 'status' => $status,
                 'confirmed_at' => $status === 'Confirmed' ? ($repairOrder->confirmed_at ?? now()) : $repairOrder->confirmed_at,
@@ -189,7 +193,7 @@ class RepairOrderController extends ApiController
             ]);
 
             if ($status === 'Cancelled' && $previousStatus !== 'Cancelled') {
-                $this->restoreAttachedParts($repairOrder, true);
+                $this->restoreAttachedParts($repairOrder, true, $userId);
             }
         });
 
@@ -393,7 +397,7 @@ class RepairOrderController extends ApiController
         return $emailResult;
     }
 
-    public function destroy(RepairOrder $repairOrder): JsonResponse
+    public function destroy(Request $request, RepairOrder $repairOrder): JsonResponse
     {
         Gate::authorize('delete', $repairOrder);
 
@@ -403,8 +407,9 @@ class RepairOrderController extends ApiController
             ], 409);
         }
 
-        DB::transaction(function () use ($repairOrder) {
-            $this->restoreAttachedParts($repairOrder);
+        $userId = $request->user()?->id;
+        DB::transaction(function () use ($repairOrder, $userId) {
+            $this->restoreAttachedParts($repairOrder, false, $userId);
             $repairOrder->delete();
         });
 
@@ -428,7 +433,7 @@ class RepairOrderController extends ApiController
         return null;
     }
 
-    private function restoreAttachedParts(RepairOrder $repairOrder, bool $detach = false): void
+    private function restoreAttachedParts(RepairOrder $repairOrder, bool $detach = false, ?int $userId = null): void
     {
         $attachedParts = $repairOrder->parts()->get();
         if ($attachedParts->isEmpty()) {
@@ -438,7 +443,19 @@ class RepairOrderController extends ApiController
         foreach ($attachedParts as $attached) {
             $locked = Part::whereKey($attached->id)->lockForUpdate()->first();
             if ($locked) {
-                $locked->increment('stock_qty', (int) $attached->pivot->quantity);
+                $previousQty = (int) $locked->stock_qty;
+                $returnedQty = (int) $attached->pivot->quantity;
+                $nextQty = $previousQty + $returnedQty;
+                $locked->update(['stock_qty' => $nextQty]);
+                StockAdjustment::create([
+                    'part_id' => $locked->id,
+                    'adjusted_by' => $userId,
+                    'change' => $returnedQty,
+                    'previous_qty' => $previousQty,
+                    'new_qty' => $nextQty,
+                    'reason' => 'Returned from '.($detach ? 'cancelled ' : 'deleted ').'RO-'.str_pad((string) $repairOrder->id, 4, '0', STR_PAD_LEFT),
+                    'adjusted_at' => now(),
+                ]);
             }
         }
 
@@ -458,7 +475,7 @@ class RepairOrderController extends ApiController
         }
     }
 
-    private function syncLineItems(RepairOrder $order, array $data): void
+    private function syncLineItems(RepairOrder $order, array $data, ?int $userId = null): void
     {
         $totals = [];
 
@@ -509,7 +526,21 @@ class RepairOrderController extends ApiController
                 }
 
                 if ($delta !== 0) {
-                    $part->update(['stock_qty' => $part->stock_qty - $delta]);
+                    $previousQty = (int) $part->stock_qty;
+                    $stockChange = -$delta;
+                    $nextQty = $previousQty + $stockChange;
+                    $part->update(['stock_qty' => $nextQty]);
+                    StockAdjustment::create([
+                        'part_id' => $part->id,
+                        'adjusted_by' => $userId,
+                        'change' => $stockChange,
+                        'previous_qty' => $previousQty,
+                        'new_qty' => $nextQty,
+                        'reason' => $delta > 0
+                            ? 'Used on RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT).' ('.$delta.' added)'
+                            : 'Returned from RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT).' ('.abs($delta).' removed)',
+                        'adjusted_at' => now(),
+                    ]);
                 }
 
                 if ($newQty > 0) {

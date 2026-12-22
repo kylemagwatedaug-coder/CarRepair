@@ -9,6 +9,7 @@ use App\Models\PartsRequest;
 use App\Models\RepairOrder;
 use App\Models\RepairPhoto;
 use App\Models\RepairWorkSession;
+use App\Models\StockAdjustment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -119,7 +120,18 @@ class WorkflowSupportController extends ApiController
                 $existing = $order->parts()->where('parts.id', $part->id)->first();
                 $quantity = (int) ($existing?->pivot->quantity ?? 0) + (int) $lockedRequest->quantity;
                 $unitPrice = (float) ($existing?->pivot->unit_price ?? $part->unit_price);
-                $part->decrement('stock_qty', $lockedRequest->quantity);
+                $previousQty = (int) $part->stock_qty;
+                $nextQty = $previousQty - (int) $lockedRequest->quantity;
+                $part->update(['stock_qty' => $nextQty]);
+                StockAdjustment::create([
+                    'part_id' => $part->id,
+                    'adjusted_by' => $request->user()->id,
+                    'change' => -(int) $lockedRequest->quantity,
+                    'previous_qty' => $previousQty,
+                    'new_qty' => $nextQty,
+                    'reason' => 'Issued for RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT).' via approved parts request #'.$lockedRequest->id,
+                    'adjusted_at' => now(),
+                ]);
                 $order->parts()->syncWithoutDetaching([$part->id => ['quantity' => $quantity, 'unit_price' => $unitPrice]]);
                 $partsTotal = (float) $order->parts()->get()->sum(fn ($item) => (int) $item->pivot->quantity * (float) $item->pivot->unit_price);
                 $order->update(['parts_total' => round($partsTotal, 2)]);

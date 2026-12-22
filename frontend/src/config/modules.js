@@ -109,7 +109,11 @@ export const moduleDefinitions = {
           {
             key: 'is_active',
             label: 'Status',
-            render: (row) => (row.is_active ? 'Active' : 'Inactive'),
+            render: (row) => row.registration_status === 'pending'
+              ? 'Pending approval'
+              : row.registration_status === 'rejected'
+                ? 'Rejected'
+                : row.is_active ? 'Active' : 'Inactive',
             badge: true,
           },
         ],
@@ -565,7 +569,8 @@ export const moduleDefinitions = {
         editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         stockRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         deleteRoles: ['admin', 'manager'],
-        requiresPermission: 'can_manage_inventory',
+        allowedRoles: ['admin', 'manager', 'service_advisor', 'cashier', 'staff', 'mechanic'],
+        requiresPermission: 'can_view_inventory',
         supportsStockAdjust: true,
         columns: [
           { key: 'name', label: 'Part', subKey: 'sku' },
@@ -594,6 +599,7 @@ export const moduleDefinitions = {
         key: 'suppliers',
         label: 'Suppliers',
         endpoint: '/suppliers',
+        allowedRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         createLabel: 'Add supplier',
         createRoles: ['admin', 'manager', 'service_advisor', 'staff'],
         editRoles: ['admin', 'manager', 'service_advisor', 'staff'],
@@ -622,12 +628,12 @@ export const moduleDefinitions = {
         label: 'Invoices',
         endpoint: '/invoices',
         createLabel: 'Create invoice',
-        createRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
-        editRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        createRoles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
+        editRoles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
         deleteRoles: ['admin', 'manager'],
         supportsReceipt: true,
         supportsQuickPay: true,
-        quickPayRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        quickPayRoles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
         statusFilters: ['All', 'Unpaid', 'Partial', 'Paid', 'Void'],
         searchPlaceholder: 'Search customer, plate, INV-0001...',
         columns: [
@@ -720,7 +726,7 @@ export const moduleDefinitions = {
         label: 'Payments',
         endpoint: '/payments',
         createLabel: 'Record payment',
-        createRoles: ['admin', 'manager', 'cashier', 'service_advisor'],
+        createRoles: ['admin', 'manager', 'cashier', 'service_advisor', 'staff'],
         reverseRoles: ['admin', 'manager', 'cashier'],
         immutableRecords: true,
         supportsReversal: true,
@@ -747,6 +753,12 @@ export const moduleDefinitions = {
             key: 'reversal',
             label: 'Payment Status',
             render: (row) => (row.reversal ? 'Reversed' : 'Recorded'),
+            badge: true,
+          },
+          {
+            key: 'receipt_email_status',
+            label: 'Receipt Email',
+            render: (row) => row.receipt_email_status || 'Not sent',
             badge: true,
           },
         ],

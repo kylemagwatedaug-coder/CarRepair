@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Part;
+use App\Models\PartsRequest;
 use App\Models\RepairOrder;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,7 +20,7 @@ class NotificationController extends Controller
         $role = $user?->role ?? 'staff';
 
         if (in_array($role, ['admin', 'manager'], true)) {
-            $items = $this->buildAdminNotifications();
+            $items = $this->buildAdminNotifications($role === 'admin');
         } elseif ($role === 'mechanic') {
             $items = $this->buildMechanicNotifications($user->id);
         } else {
@@ -32,9 +34,29 @@ class NotificationController extends Controller
         ]);
     }
 
-    private function buildAdminNotifications(): array
+    private function buildAdminNotifications(bool $includeAccountRequests): array
     {
         $items = [];
+
+        // Account requests require administrator approval and stay visible until reviewed.
+        if ($includeAccountRequests) {
+            $pendingAccounts = User::where('registration_status', 'pending')
+                ->latest('created_at')
+                ->limit(8)
+                ->get(['id', 'name', 'email', 'role', 'created_at']);
+
+            foreach ($pendingAccounts as $account) {
+                $roleLabel = $account->role === 'mechanic' ? 'Mechanic' : 'Staff / Receptionist';
+                $items[] = [
+                    'id' => "account-request-{$account->id}",
+                    'category' => 'Account Request',
+                    'severity' => 'urgent',
+                    'title' => "{$account->name} requested an account",
+                    'detail' => "{$roleLabel} · {$account->email} · Submitted {$account->created_at?->format('M d, g:i A')}",
+                    'link' => '/employees?tab=users',
+                ];
+            }
+        }
 
         // 1. Low inventory alerts
         $lowParts = Part::whereColumn('stock_qty', '<=', 'reorder_level')
@@ -69,6 +91,43 @@ class NotificationController extends Controller
                 'severity' => 'info',
                 'title' => "{$ref} awaiting confirmation",
                 'detail' => ($order->customer?->full_name ?? 'Customer').' · '.($order->vehicle?->plate_no ?? '').' scheduled '.$order->appointment_at?->format('M d, g:i A'),
+                'link' => '/repairs',
+            ];
+        }
+
+        // New walk-in records need front-desk review even though they have no appointment time.
+        $newWalkIns = RepairOrder::with(['customer:id,full_name', 'vehicle:id,plate_no,make,model'])
+            ->where('source', 'Walk-in')
+            ->where('created_at', '>=', now()->subDay())
+            ->latest('created_at')
+            ->limit(4)
+            ->get();
+
+        foreach ($newWalkIns as $order) {
+            $ref = 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
+            $items[] = [
+                'id' => "walk-in-{$order->id}",
+                'category' => 'New Walk-in',
+                'severity' => 'info',
+                'title' => "{$ref} registered as a walk-in",
+                'detail' => ($order->customer?->full_name ?? 'Customer').' · '.($order->vehicle?->plate_no ?? 'Vehicle'),
+                'link' => '/repairs',
+            ];
+        }
+
+        $pendingPartsRequests = PartsRequest::with(['part:id,name,sku', 'requester:id,name', 'repairOrder:id'])
+            ->where('status', 'Pending')
+            ->latest('created_at')
+            ->limit(4)
+            ->get();
+
+        foreach ($pendingPartsRequests as $partsRequest) {
+            $items[] = [
+                'id' => "parts-request-{$partsRequest->id}",
+                'category' => 'Parts Request',
+                'severity' => 'warn',
+                'title' => 'A spare-parts request needs review',
+                'detail' => ($partsRequest->part?->name ?? 'Part').' · Qty '.$partsRequest->quantity.' · Requested by '.($partsRequest->requester?->name ?? 'Mechanic'),
                 'link' => '/repairs',
             ];
         }
@@ -144,6 +203,42 @@ class NotificationController extends Controller
                 'severity' => 'warn',
                 'title' => "{$ref} needs confirmation",
                 'detail' => ($order->customer?->full_name ?? 'Customer').' · '.$order->appointment_at?->format('M d, g:i A'),
+                'link' => '/repairs',
+            ];
+        }
+
+        $newWalkIns = RepairOrder::with(['customer:id,full_name', 'vehicle:id,plate_no'])
+            ->where('source', 'Walk-in')
+            ->where('created_at', '>=', now()->subDay())
+            ->latest('created_at')
+            ->limit(4)
+            ->get();
+
+        foreach ($newWalkIns as $order) {
+            $ref = 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
+            $items[] = [
+                'id' => "staff-walk-in-{$order->id}",
+                'category' => 'New Walk-in',
+                'severity' => 'info',
+                'title' => "{$ref} arrived as a walk-in",
+                'detail' => ($order->customer?->full_name ?? 'Customer').' · '.($order->vehicle?->plate_no ?? 'Vehicle'),
+                'link' => '/repairs',
+            ];
+        }
+
+        $pendingPartsRequests = PartsRequest::with(['part:id,name,sku', 'requester:id,name'])
+            ->where('status', 'Pending')
+            ->latest('created_at')
+            ->limit(4)
+            ->get();
+
+        foreach ($pendingPartsRequests as $partsRequest) {
+            $items[] = [
+                'id' => "staff-parts-request-{$partsRequest->id}",
+                'category' => 'Parts Request',
+                'severity' => 'warn',
+                'title' => 'A spare-parts request needs review',
+                'detail' => ($partsRequest->part?->name ?? 'Part').' · Qty '.$partsRequest->quantity.' · '.($partsRequest->requester?->name ?? 'Mechanic'),
                 'link' => '/repairs',
             ];
         }

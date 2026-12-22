@@ -30,4 +30,9 @@ class UserPolicy
     {
         return $user->hasPermission('can_manage_users') && $user->id !== $target->id;
     }
+
+    public function reviewRegistration(User $user, User $target): bool
+    {
+        return $user->is_active && $user->hasRole('admin') && $target->id !== $user->id;
+    }
 }

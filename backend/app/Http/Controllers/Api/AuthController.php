@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\LoginRequest;
+use App\Http\Requests\Api\RegisterStaffAccountRequest;
 use App\Mail\PasswordResetCodeMail;
 use App\Models\User;
 use App\Models\WorkshopSetting;
@@ -18,6 +19,24 @@ use Throwable;
 
 class AuthController extends Controller
 {
+    public function registerStaffAccount(RegisterStaffAccountRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $user = User::create([
+            'name' => trim($data['name']),
+            'email' => strtolower(trim($data['email'])),
+            'password' => $data['password'],
+            'role' => $data['role'],
+            'is_active' => false,
+            'registration_status' => 'pending',
+        ]);
+
+        return response()->json([
+            'message' => 'Your account request was submitted. An administrator must approve it before you can log in.',
+            'data' => ['id' => $user->id, 'registration_status' => $user->registration_status],
+        ], 201);
+    }
+
     public function login(LoginRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -28,6 +47,14 @@ class AuthController extends Controller
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
+        }
+
+        if ($user->registration_status === 'pending') {
+            return response()->json(['message' => 'Your account is waiting for administrator approval.'], 403);
+        }
+
+        if ($user->registration_status === 'rejected') {
+            return response()->json(['message' => 'This account request was not approved. Please contact the workshop administrator.'], 403);
         }
 
         if (! $user->is_active) {

@@ -36,6 +36,7 @@ Route::prefix('public')->group(function () {
 });
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/register/staff', [AuthController::class, 'registerStaffAccount'])->middleware('throttle:5,1');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
 
@@ -68,6 +69,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/settings', [SystemSettingController::class, 'update'])->middleware('permission:can_manage_settings');
 
     Route::apiResource('users', UserController::class)->middleware('permission:can_manage_users');
+    Route::post('/users/{user}/approve-registration', [UserController::class, 'approveRegistration'])->middleware('role:admin');
+    Route::post('/users/{user}/reject-registration', [UserController::class, 'rejectRegistration'])->middleware('role:admin');
     Route::apiResource('employees', EmployeeController::class);
     Route::apiResource('customers', CustomerController::class)->middleware('permission:can_view_customers');
     Route::apiResource('vehicles', VehicleController::class)->middleware('permission:can_view_customers');

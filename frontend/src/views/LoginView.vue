@@ -238,6 +238,9 @@ async function submitPasswordReset() {
           </button>
 
           <div class="staff-back-wrap">
+            <RouterLink to="/register/staff" class="staff-back-link">
+              Request a staff or mechanic account
+            </RouterLink>
             <RouterLink to="/" class="staff-back-link">
               <ArrowLeft class="w-3.5 h-3.5" />
               <span>Back to Customer Homepage</span>

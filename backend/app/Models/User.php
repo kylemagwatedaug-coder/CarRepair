@@ -25,6 +25,9 @@ class User extends Authenticatable
         'password',
         'role',
         'is_active',
+        'registration_status',
+        'registration_reviewed_at',
+        'registration_reviewed_by',
     ];
 
     /**
@@ -48,12 +51,18 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'registration_reviewed_at' => 'datetime',
         ];
     }
 
     public function employee()
     {
         return $this->hasOne(Employee::class);
+    }
+
+    public function registrationReviewer()
+    {
+        return $this->belongsTo(self::class, 'registration_reviewed_by');
     }
 
     public function hasRole(string ...$roles): bool

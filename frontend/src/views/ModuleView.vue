@@ -77,9 +77,11 @@ const confirmPaymentMethod = ref('Cash')
 const confirmPaymentRef = ref('')
 const confirmNotice = ref(null)
 const deleteConfirmRow = ref(null)
+const registrationReviewRow = ref(null)
+const registrationReviewBusy = ref(false)
 
 const canCollectConfirmPayment = computed(() =>
-  ['admin', 'manager', 'cashier', 'service_advisor'].includes(auth.user?.role)
+  ['admin', 'manager', 'cashier', 'service_advisor', 'staff'].includes(auth.user?.role)
 )
 
 const confirmExistingPayment = computed(() => {
@@ -329,7 +331,7 @@ function cellSubText(row, col) {
 
 function badgeClass(value) {
   if (['Active', 'Paid', 'Completed', 'Confirmed', 'Posted', 'Recorded', 'admin'].includes(value)) return 'good'
-  if (['Pending', 'Waiting Approval', 'Partial', 'Partially Paid', 'manager', 'service_advisor'].includes(value))
+  if (['Pending', 'Pending approval', 'Waiting Approval', 'Partial', 'Partially Paid', 'manager', 'service_advisor'].includes(value))
     return 'warn'
   if (['Quality Check', 'Ready for Pickup', 'cashier', 'mechanic'].includes(value)) return 'blue'
   if (['Inactive', 'Cancelled', 'Void', 'Reversed'].includes(value)) return 'muted'
@@ -385,6 +387,22 @@ async function fetchRecords(page = 1) {
     error.value = formatApiError(err, 'Unable to load records.')
   } finally {
     loading.value = false
+  }
+}
+
+async function reviewRegistration(action) {
+  const row = registrationReviewRow.value
+  if (!row || registrationReviewBusy.value) return
+  registrationReviewBusy.value = true
+  try {
+    await api.post(`/users/${row.id}/${action}-registration`)
+    notify(action === 'approve' ? 'Account request approved.' : 'Account request rejected.', 'success')
+    registrationReviewRow.value = null
+    await fetchRecords(pagination.value.current_page)
+  } catch (err) {
+    notify(formatApiError(err, 'Unable to review this account request.'), 'error')
+  } finally {
+    registrationReviewBusy.value = false
   }
 }
 
@@ -864,10 +882,21 @@ function exportCsv() {
 watch(
   () => route.meta.key,
   () => {
-    activeTabIndex.value = 0
+    const requestedTabIndex = visibleTabs.value.findIndex((tab) => tab.key === route.query.tab)
+    activeTabIndex.value = requestedTabIndex >= 0 ? requestedTabIndex : 0
     statusFilter.value = 'All'
     salesSummary.value = null
     fetchRecords(1)
+  },
+  { immediate: true }
+)
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (!tab) return
+    const requestedTabIndex = visibleTabs.value.findIndex((item) => item.key === tab)
+    if (requestedTabIndex >= 0) activeTabIndex.value = requestedTabIndex
   },
   { immediate: true }
 )
@@ -921,6 +950,17 @@ watch(
     danger
     @cancel="deleteConfirmRow = null"
     @confirm="confirmDeleteRecord"
+  />
+  <ConfirmDialog
+    :open="!!registrationReviewRow"
+    title="Reject account request?"
+    message="This person will not be able to sign in with this account."
+    :detail="registrationReviewRow ? `${registrationReviewRow.name} · ${registrationReviewRow.email}` : ''"
+    confirm-label="Reject request"
+    :busy="registrationReviewBusy"
+    danger
+    @cancel="registrationReviewRow = null"
+    @confirm="reviewRegistration('reject')"
   />
   <div class="module-intro">
     <p class="module-description">{{ moduleDef.desc }}</p>
@@ -1112,6 +1152,25 @@ watch(
 
             <td>
               <div class="row-actions">
+                <template v-if="activeTab.key === 'users' && row.registration_status === 'pending' && auth.user?.role === 'admin'">
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    style="border-color:#16a34a;color:#15803d;background:#f0fdf4;"
+                    :disabled="registrationReviewBusy"
+                    @click="registrationReviewRow = row; reviewRegistration('approve')"
+                  >
+                    <CheckCircle2 class="w-3.5 h-3.5" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-btn danger"
+                    :disabled="registrationReviewBusy"
+                    @click="registrationReviewRow = row"
+                  >
+                    <X class="w-3.5 h-3.5" /> Reject
+                  </button>
+                </template>
                 <button
                   v-if="activeTab.supportsServiceHistory"
                   type="button"

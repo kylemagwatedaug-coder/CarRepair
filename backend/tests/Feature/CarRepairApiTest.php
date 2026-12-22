@@ -5,12 +5,14 @@ namespace Tests\Feature;
 use App\Mail\AppointmentBookedMail;
 use App\Mail\AppointmentConfirmedMail;
 use App\Mail\InvoiceReceiptMail;
+use App\Mail\PaymentReceiptMail;
 use App\Mail\PasswordResetCodeMail;
 use App\Mail\RepairStatusUpdatedMail;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Invoice;
 use App\Models\Part;
+use App\Models\Payment;
 use App\Models\RepairOrder;
 use App\Models\Service;
 use App\Models\Supplier;
@@ -162,6 +164,8 @@ class CarRepairApiTest extends TestCase
     public function test_stock_adjustment_and_invoice_payment_transactions(): void
     {
         Sanctum::actingAs(User::factory()->create());
+        Mail::fake();
+        config(['mail.default' => 'smtp']);
 
         $supplier = Supplier::create(['name' => 'AutoParts Co']);
         $part = Part::create([
@@ -185,7 +189,7 @@ class CarRepairApiTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.stock_qty', 8);
 
-        $customer = Customer::create(['full_name' => 'Invoice Customer']);
+        $customer = Customer::create(['full_name' => 'Invoice Customer', 'email' => 'invoice-customer@example.test']);
         $vehicle = Vehicle::create([
             'customer_id' => $customer->id,
             'plate_no' => 'INV-101',
@@ -213,12 +217,18 @@ class CarRepairApiTest extends TestCase
 
         $invoiceId = $invoiceRes->json('data.id');
 
-        $this->postJson('/api/payments', [
+        $firstPaymentResponse = $this->postJson('/api/payments', [
             'invoice_id' => $invoiceId,
             'paid_at' => '2026-12-13',
             'amount' => 500,
             'method' => 'Cash',
-        ])->assertStatus(201);
+        ])->assertStatus(201)->assertJsonPath('email.status', 'sent');
+
+        Mail::assertSent(PaymentReceiptMail::class, fn (PaymentReceiptMail $mail) =>
+            $mail->hasTo('invoice-customer@example.test') && (float) $mail->payment->amount === 500.0
+        );
+        app(\App\Services\PaymentReceiptNotifier::class)->send(Payment::findOrFail($firstPaymentResponse->json('data.id')));
+        Mail::assertSentCount(1);
 
         $this->assertSame('Partially Paid', Invoice::find($invoiceId)?->status);
 
@@ -605,11 +615,13 @@ class CarRepairApiTest extends TestCase
             'card_expiry' => '11/29',
             'card_cvv' => '456',
         ])->assertStatus(201)
-            ->assertJsonPath('email.status', 'sent');
+            ->assertJsonPath('email.status', 'sent')
+            ->assertJsonPath('payment_email.status', 'not_sent');
 
         Mail::assertQueued(AppointmentBookedMail::class, function (AppointmentBookedMail $mail) {
             return $mail->hasTo('liza@example.test');
         });
+        Mail::assertNotSent(PaymentReceiptMail::class);
 
         $orderId = $bookingRes->json('data.id');
 
@@ -929,6 +941,12 @@ class CarRepairApiTest extends TestCase
             ->assertJsonPath('data.parts_total', '0.00');
 
         $this->assertSame(10, $part->fresh()->stock_qty);
+        $this->assertDatabaseHas('stock_adjustments', [
+            'part_id' => $part->id,
+            'change' => 3,
+            'previous_qty' => 7,
+            'new_qty' => 10,
+        ]);
 
         $this->postJson('/api/invoices', [
             'repair_order_id' => $orderId,
@@ -1332,6 +1350,8 @@ class CarRepairApiTest extends TestCase
 
         // 3. Staff / Receptionist permissions: can register customers, vehicles, and repair orders, but blocked from admin-only modules
         Sanctum::actingAs($staff);
+        $partForInventoryView = Part::firstOrFail();
+        $this->getJson('/api/parts')->assertOk();
 
         $custRes = $this->postJson('/api/customers', [
             'full_name' => 'Walk-in Client',
@@ -1395,6 +1415,12 @@ class CarRepairApiTest extends TestCase
         // 4. Mechanic permissions: strictly scoped to assigned orders, can update status & inspection notes, blocked from other modules
         Sanctum::actingAs($mechOneUser);
 
+        $this->getJson('/api/parts')->assertOk();
+        $this->postJson('/api/parts/'.$partForInventoryView->id.'/stock-adjustment', [
+            'change' => -1,
+            'reason' => 'Mechanic cannot adjust shop inventory',
+        ])->assertStatus(403);
+
         $mechList = $this->getJson('/api/repair-orders')->assertOk();
         $this->assertCount(1, $mechList->json('data'));
         $this->assertSame($assignedOrderId, $mechList->json('data.0.id'));
@@ -1442,6 +1468,13 @@ class CarRepairApiTest extends TestCase
         ]);
 
         // 1. Admin Dashboard (all overview KPIs, monthly revenue, inventory alerts, staff availability) + Settings + Notifications
+        $pendingAccount = User::factory()->create([
+            'name' => 'Pending Account Request',
+            'email' => 'pending.account@carrepair.local',
+            'role' => 'staff',
+            'is_active' => false,
+            'registration_status' => 'pending',
+        ]);
         Sanctum::actingAs($admin);
         $this->getJson('/api/reports/dashboard')
             ->assertOk()
@@ -1463,6 +1496,8 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/notifications')
             ->assertOk()
             ->assertJsonPath('role', 'admin')
+            ->assertJsonPath('data.0.id', 'account-request-'.$pendingAccount->id)
+            ->assertJsonPath('data.0.category', 'Account Request')
             ->assertJsonStructure(['count', 'data']);
 
         $this->getJson('/api/settings')
@@ -1490,6 +1525,8 @@ class CarRepairApiTest extends TestCase
         $this->getJson('/api/notifications')
             ->assertOk()
             ->assertJsonPath('role', 'staff');
+        $staffNotifications = collect($this->getJson('/api/notifications')->json('data'));
+        $this->assertFalse($staffNotifications->contains('id', 'account-request-'.$pendingAccount->id));
 
         $customer = Customer::firstOrFail();
         $this->getJson("/api/customers/{$customer->id}")

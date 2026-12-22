@@ -240,7 +240,7 @@ class PublicAppointmentController extends Controller
         $invoice = $order->invoice;
 
         return response()->json([
-            'message' => 'Appointment booked and online payment recorded successfully.',
+            'message' => 'Appointment and payment record received successfully.',
             'data' => [
                 'id' => $order->id,
                 'reference' => 'RO-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT),
@@ -269,6 +269,10 @@ class PublicAppointmentController extends Controller
                 ],
             ],
             'email' => $emailResult,
+            'payment_email' => [
+                'status' => 'not_sent',
+                'reason' => 'The booking checkout is not connected to a payment gateway. A receipt is sent after a verified payment is recorded by staff.',
+            ],
         ], 201);
     }
 

@@ -35,6 +35,7 @@ const permissionFields = [
   { key: 'can_manage_repairs', label: 'Manage repair orders' },
   { key: 'can_approve_parts_requests', label: 'Approve parts requests' },
   { key: 'can_view_repair_reports', label: 'View repair reports' },
+  { key: 'can_view_inventory', label: 'View shop parts and stock' },
   { key: 'can_manage_inventory', label: 'Manage parts and suppliers' },
   { key: 'can_view_inventory_reports', label: 'View inventory reports' },
   { key: 'can_process_payments', label: 'Invoices and payments' },
@@ -43,10 +44,10 @@ const permissionFields = [
 
 const permissionDefaults = {
   manager: Object.fromEntries(permissionFields.map(({ key }) => [key, true])),
-  service_advisor: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: true, can_manage_customers: true, can_manage_repairs: true, can_approve_parts_requests: true, can_view_repair_reports: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: true, can_view_financial_reports: false },
-  cashier: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: true, can_manage_customers: false, can_manage_repairs: false, can_approve_parts_requests: false, can_view_repair_reports: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: true, can_view_financial_reports: true },
-  mechanic: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: false, can_manage_customers: false, can_manage_repairs: true, can_approve_parts_requests: false, can_view_repair_reports: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: false, can_view_financial_reports: false },
-  staff: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: true, can_manage_customers: true, can_manage_repairs: true, can_approve_parts_requests: true, can_view_repair_reports: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: true, can_view_financial_reports: false },
+  service_advisor: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: true, can_manage_customers: true, can_manage_repairs: true, can_approve_parts_requests: true, can_view_repair_reports: true, can_view_inventory: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: true, can_view_financial_reports: false },
+  cashier: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: true, can_manage_customers: false, can_manage_repairs: false, can_approve_parts_requests: false, can_view_repair_reports: true, can_view_inventory: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: true, can_view_financial_reports: true },
+  mechanic: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: false, can_manage_customers: false, can_manage_repairs: true, can_approve_parts_requests: false, can_view_repair_reports: true, can_view_inventory: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: false, can_view_financial_reports: false },
+  staff: { can_manage_users: false, can_manage_settings: false, can_manage_services: false, can_view_customers: true, can_manage_customers: true, can_manage_repairs: true, can_approve_parts_requests: true, can_view_repair_reports: true, can_view_inventory: true, can_manage_inventory: false, can_view_inventory_reports: true, can_process_payments: true, can_view_financial_reports: false },
 }
 
 const form = reactive({

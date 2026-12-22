@@ -31,6 +31,7 @@ const globalSearch = ref('')
 const notifOpen = ref(false)
 const notifications = ref([])
 const notifLoading = ref(false)
+let notificationRefreshTimer = null
 
 const role = computed(() => auth.user?.role || 'staff')
 const dashboardPath = computed(() => getDashboardPathForRole(role.value))
@@ -47,7 +48,7 @@ const visibleNav = computed(() => {
   if (auth.permissions?.can_view_customers) items.push({ label: 'Customers & Vehicles', to: '/customers', icon: CarFront })
   if (auth.permissions?.can_manage_repairs && role.value !== 'mechanic') items.push({ label: 'Appointments & Repairs', to: '/repairs', icon: ClipboardList })
   if (auth.permissions?.can_manage_users) items.push({ label: 'Staff & Mechanics', to: '/employees', icon: Users })
-  if (auth.permissions?.can_manage_inventory) items.push({ label: 'Inventory & Spare Parts', to: '/inventory', icon: Package })
+  if (auth.permissions?.can_view_inventory || auth.permissions?.can_manage_inventory) items.push({ label: 'Inventory & Spare Parts', to: '/inventory', icon: Package })
   if (auth.permissions?.can_process_payments) items.push({ label: 'Payments & Transactions', to: '/sales', icon: Wallet })
   if (auth.permissions?.can_view_financial_reports || auth.permissions?.can_view_repair_reports || auth.permissions?.can_view_inventory_reports) {
     items.push({ label: 'Reports & Analytics', to: '/reports', icon: ChartNoAxesCombined })
@@ -72,6 +73,7 @@ function isNavActive(item) {
 }
 
 async function loadNotifications() {
+  if (notifLoading.value) return
   notifLoading.value = true
   try {
     const { data } = await api.get('/notifications')
@@ -81,6 +83,10 @@ async function loadNotifications() {
   } finally {
     notifLoading.value = false
   }
+}
+
+function refreshVisibleNotifications() {
+  if (document.visibilityState === 'visible') loadNotifications()
 }
 
 function toggleNotifications() {
@@ -139,6 +145,9 @@ async function submitPasswordChange() {
 
 onMounted(async () => {
   window.addEventListener('click', closeNotifications)
+  window.addEventListener('focus', refreshVisibleNotifications)
+  document.addEventListener('visibilitychange', refreshVisibleNotifications)
+  notificationRefreshTimer = window.setInterval(refreshVisibleNotifications, 30000)
   try {
     await api.get('/health')
     apiOnline.value = true
@@ -150,6 +159,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('click', closeNotifications)
+  window.removeEventListener('focus', refreshVisibleNotifications)
+  document.removeEventListener('visibilitychange', refreshVisibleNotifications)
+  if (notificationRefreshTimer) window.clearInterval(notificationRefreshTimer)
 })
 
 function submitSearch() {
@@ -294,10 +306,6 @@ async function handleLogout() {
             </div>
           </div>
 
-          <button type="button" class="logout-btn" @click="handleLogout">
-            <LogOut class="w-3.5 h-3.5" />
-            Sign out
-          </button>
         </div>
       </header>
 

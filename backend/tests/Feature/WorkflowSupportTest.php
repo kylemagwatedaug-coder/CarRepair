@@ -155,6 +155,13 @@ class WorkflowSupportTest extends TestCase
         $this->patchJson("/api/parts-requests/{$requestId}", ['status' => 'Approved'])->assertOk()->assertJsonPath('data.status', 'Approved');
         $this->assertSame(3, $part->fresh()->stock_qty);
         $this->assertSame(2, (int) $order->fresh()->parts()->first()->pivot->quantity);
+        $this->assertDatabaseHas('stock_adjustments', [
+            'part_id' => $part->id,
+            'adjusted_by' => $admin->id,
+            'change' => -2,
+            'previous_qty' => 5,
+            'new_qty' => 3,
+        ]);
         $this->getJson('/api/audit-logs')
             ->assertOk()
             ->assertJsonPath('data.0.user.id', $admin->id)

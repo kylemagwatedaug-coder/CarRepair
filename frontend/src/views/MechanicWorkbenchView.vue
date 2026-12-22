@@ -548,6 +548,7 @@ onMounted(loadWorkbench)
           <Plus class="w-4 h-4" /> Add Part
         </button>
       </div>
+      <p class="text-xs text-slate-500">Available stock is shown below. Stock is deducted after staff approves your request.</p>
 
       <div class="table-scroll">
         <table>
@@ -555,7 +556,7 @@ onMounted(loadWorkbench)
             <tr>
               <th>PART</th>
               <th>STOCK AVAILABLE</th>
-              <th>QUANTITY USED</th>
+              <th>QUANTITY TO REQUEST</th>
               <th></th>
             </tr>
           </thead>
